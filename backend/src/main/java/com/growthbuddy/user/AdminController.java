@@ -105,6 +105,18 @@ public class AdminController {
         return views();
     }
 
+    /**
+     * Every other method or path under /api/admin. Without it, Spring answers a wrong
+     * verb on a real path (POST /feature-locks) with 405 before any interceptor runs,
+     * to anyone, and the Allow header announces the portal. Matched here instead, the
+     * request meets the same checks and ends in the same 404 as an unknown page.
+     */
+    @RequestMapping({"", "/**"})
+    public void elsewhere() {
+        requireAdmin();
+        throw ApiException.notFound("that page");
+    }
+
     private String requireAdmin() {
         User me = users.findById(CurrentUser.id()).orElse(null);
         if (me == null || !me.isEmailVerified() || !AdminAccess.isAdmin(me.getEmail())) {
