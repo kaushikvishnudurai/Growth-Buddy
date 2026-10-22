@@ -460,9 +460,8 @@ export function normalizeMoney(m) {
     tombstones: pruneTombstones(m.tombstones),
     // A save's explicit ledger deletes (loanMove), read by ledgerDiff; never stored (docPart).
     ...(Array.isArray(m.ledgerDeletes) ? { ledgerDeletes: m.ledgerDeletes } : {}),
-    // ponytail: the device's currency is seeded here, not written: it reaches the
-    // server with the next document save (any budget, goal or setting). Until then
-    // the server's own messages (WhatsApp, day summary) still say ₹.
+    // The device's currency is seeded here; app.js adoptServerMoney marks a server
+    // copy without one as unsaved, so the first flush after load writes it.
     settings: Object.assign({}, e.settings, { currency: deviceCurrency() }, m.settings || {}),
     currency: CUR,
   };

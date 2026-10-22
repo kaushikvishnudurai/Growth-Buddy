@@ -1708,8 +1708,6 @@ function reminderSettingsPane() {
   // ---- The list ----
   const count = h('span', { class: 'gb-sound-count' });
   const list = h('div', { class: 'gb-remset-list', role: 'list' });
-  let armed = null;
-  let armTimer = null;
   // Select mode: tick rows, then delete them in one go (one Undo).
   let selecting = false;
   const picked = new Set();
@@ -1741,7 +1739,6 @@ function reminderSettingsPane() {
       );
     }
     const snoozed = rem.snoozedUntil && new Date(rem.snoozedUntil).getTime() > Date.now();
-    const isArmed = armed === rem.id;
     const pick = selecting
       ? h('input', {
           type: 'checkbox',
@@ -1768,33 +1765,18 @@ function reminderSettingsPane() {
           },
           Icon('pencil', { size: 15 })
         );
+    // One tap: the whole-series delete is undoable from its toast, so no "tap again".
+    // The whole series: this list shows reminders, not days. One day of a
+    // series is still the calendar's to skip.
     const del = h(
       'button',
       {
         type: 'button',
-        class: 'gb-btn gb-btn--icon gb-sound-remove' + (isArmed ? ' is-armed' : ''),
-        'aria-label': isArmed ? 'Tap again to delete ' + rem.text : 'Delete ' + rem.text,
-        onclick: async () => {
-          if (armed !== rem.id) {
-            armed = rem.id;
-            clearTimeout(armTimer);
-            armTimer = setTimeout(() => {
-              armed = null;
-              paintList();
-            }, 3500);
-            paintList();
-            list.querySelector('[data-id="' + rem.id + '"] .gb-sound-remove')?.focus();
-            return;
-          }
-          armed = null;
-          clearTimeout(armTimer);
-          // The whole series: this list shows reminders, not days. One day of a
-          // series is still the calendar's to skip.
-          await deleteReminder('all', rem.id, null);
-        },
+        class: 'gb-btn gb-btn--icon gb-sound-remove',
+        'aria-label': 'Delete ' + rem.text,
+        onclick: () => deleteReminder('all', rem.id, null),
       },
-      Icon('trash-2', { size: 15 }),
-      isArmed ? (rem.repeat && rem.repeat !== 'none' ? 'Delete all' : 'Delete') : null
+      Icon('trash-2', { size: 15 })
     );
     return h(
       'div',

@@ -181,7 +181,8 @@ it silently landed on Home. Don't reintroduce a second list.
   modules can fire toasts without importing app.js (cycle). `toast.action(msg, label, run)` is the
   one-button toast (Family's shopping "Undo").
 - **Deletes are undoable, not confirmed (`deferDelete`, queue in `scripts/undo-queue.js`).** The item
-  leaves state at once (`listSlot` / `summarySlot` remove + restore-at-index), a `pushToast(msg, 'info',
+  leaves state at once (`listSlot` / `summarySlot` remove + restore-at-index; a remove or restore that
+  changed `state.tasks` / `state.habits` re-scores with `optimisticScore`, so the ring moves now), a `pushToast(msg, 'info',
   Infinity, {Undo}, {onGone})` toast offers Undo for `UNDO_MS` (6 s), and `commit` (the real DELETE, via
   api() and, offline, the outbox) runs when the window passes. The queue's timer pauses with
   `holdToasts` / `releaseToasts`; closing the toast or pushing it off the 4-toast stack (`onGone`)

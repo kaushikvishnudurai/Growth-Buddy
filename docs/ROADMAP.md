@@ -38,11 +38,7 @@ Effort: S = under a day, M = a few days, L = a week or more.
 | 3 | Apply the native patch | permissions, camera/photo usage strings (iOS crashes on the first photo without them), deep-link intent filter, notification icon, backup rules | none | `git apply docs/mobile-native-changes.patch` in the mobile repo once its pending work is committed, then `assetlinks.json` / AASA with the release key and Team ID | S |
 | 4 | Languages | only English ships; `t()` covers a handful of strings; no picker | one choice in Settings | move strings to `i18n.js` catalogs screen by screen, then a Settings picker writing `uiPrefs.locale` | L |
 | 5 | Steps and sleep from the phone | the Steps auto-tick waits on a health plugin that isn't installed | one permission | `@capgo/capacitor-health` in the mobile app; the web side already degrades cleanly | M |
-| 6 | Currency saved on first use | the region currency is filled in on load but only reaches the server with the next Money save, so WhatsApp messages still say rupees until then | none | save it once from app.js's money load path | S |
 | 7 | Import past calendar events | the server refuses a reminder dated before yesterday, so an .ics import leaves past one-offs out | none | allow past one-offs for imports only (a flag on POST), or keep leaving them out | S |
-| 8 | Expired pantry items in the meal-plan prompt | the server sends expired items to the model with the rest | none | filter by expiry in `appendAvailableLines` | S |
-| 9 | Settings "Delete all" reminders asks twice | it now leads to an undoable delete, so the second tap is redundant | one tap fewer | drop the two-tap guard | S |
-| 10 | Score ring after a delete | the ring keeps the old value until the deferred DELETE is sent | none | recompute locally when the item leaves the list | S |
 | 11 | Enforce the CSP | Report-Only, now with a report endpoint | none | watch the `[csp]` log for a week, then `CSP_ENFORCE=true` | S |
 | 12 | Android 15 status-bar strip | edge-to-edge ignores the in-app theme for the strip behind the status bar | none | a small native change in MainActivity | S |
 

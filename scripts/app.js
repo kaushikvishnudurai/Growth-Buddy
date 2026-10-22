@@ -850,12 +850,19 @@ function deferDelete({ message, errorText, remove, restore, commit, selector, af
   const uid = state.user && state.user.id;
   const mine = () => !!state.user && state.user.id === uid;
   let toastId = 0;
+  // The score ring is built from tasks and habits: a delete that changed either
+  // re-scores locally now, not when the deferred DELETE is finally sent.
+  const rescored = (fn) => () => {
+    const { tasks, habits } = state;
+    fn();
+    if (state.tasks !== tasks || state.habits !== habits) state.score = optimisticScore();
+  };
   const qid = undoQueue.schedule({
     errorText,
-    remove,
+    remove: rescored(remove),
     restore: () => {
       if (!mine()) return; // signed out meanwhile: there is no list to put it in
-      restore();
+      rescored(restore)();
       paint();
       if (selector) landSoon(selector);
     },
@@ -1248,7 +1255,14 @@ function clearPendingDoc(sent) {
    accepted laid over it: ledger rows, then document ops. */
 function adoptServerMoney(theirs) {
   state.money = normalizeMoney(applyDocDiff(overlayPending(theirs), loadPendingDoc()));
-  lastDocBody = JSON.stringify(docPart(normalizeMoney(theirs)));
+  const held = docPart(normalizeMoney(theirs));
+  // normalizeMoney seeds the device's currency. A server copy without one counts
+  // as unsaved, so the next flush writes it and WhatsApp / day summaries stop saying ₹.
+  if (!(theirs && theirs.settings && theirs.settings.currency)) {
+    held.settings = { ...held.settings };
+    delete held.settings.currency;
+  }
+  lastDocBody = JSON.stringify(held);
 }
 
 /* What the server last accepted of the document part, so an unchanged document
