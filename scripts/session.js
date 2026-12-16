@@ -84,6 +84,7 @@ export function freshUserState(empty) {
 export const DEVICE_STATE = [
   'theme',
   'premium',
+  'simple',
   'textScale',
   'screen',
   'reportRange',

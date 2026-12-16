@@ -34,6 +34,7 @@ function cookieEligible(key) {
     // and a larger text size silently reverted on every reload. Both are a
     // handful of bytes.
     key === 'gb.premium' ||
+    key === 'gb.simple' ||
     key === 'gb.textScale' ||
     key === 'gb.apiBase'
     // gb.achSeen.<uid> used to be here: one cookie per account ever used on the

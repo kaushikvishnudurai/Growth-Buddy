@@ -178,7 +178,8 @@ body {
 }
 /* Premium on at boot, its stylesheet (loaded on demand) not in yet: show
    nothing rather than a classic frame that then jumps. app.js applyPremium. */
-html[data-premium='loading'] #root {
+html[data-premium='loading'] #root,
+html[data-simple='loading'] #root {
   visibility: hidden;
 }
 /* The live seedling ships in the markup on every screen but only the premium
@@ -7730,30 +7731,36 @@ span.gb-time.gb-input {
 .gb-ruler {
   margin-top: 14px;
 }
+/* A schedule bar, not a slider: a thick bar with the day so far filled, events
+   as blocks inside it, and now as a thin line. A thin track with ticks, a round
+   knob and tall bars read as a range input people tried to drag. */
 .gb-ruler-line .gb-line-track {
-  height: 3px;
-}
-/* Quarter-day ticks under the hours, so a mark can be read against them. */
-.gb-ruler-line .gb-line-track::before {
-  content: '';
-  position: absolute;
-  inset: -4px 0;
-  background: repeating-linear-gradient(
+  height: 12px;
+  background: linear-gradient(
     to right,
-    var(--border-strong) 0 1px,
-    transparent 1px 25%
+    color-mix(in srgb, var(--fg3) 30%, var(--surface)) var(--now, 0%),
+    var(--surface-3) var(--now, 0%)
   );
-  border-right: 1px solid var(--border-strong);
+}
+[data-theme='dark'] .gb-ruler-line .gb-line-track {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--fg3) 50%, var(--surface)) var(--now, 0%),
+    var(--surface-3) var(--now, 0%)
+  );
 }
 .gb-ruler-line .gb-line-mark {
-  width: 4px;
-  height: 22px;
-  margin-left: -2px;
+  width: 6px;
+  height: 12px;
+  margin-left: -3px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px var(--surface);
 }
 .gb-ruler-line .gb-line-mark.is-block {
-  height: 12px;
   margin-left: 0;
-  opacity: 0.85;
+}
+.gb-ruler-line .gb-line-band {
+  height: 100%;
 }
 .gb-ruler-line .gb-line-any {
   width: 9px;
@@ -7762,13 +7769,13 @@ span.gb-time.gb-input {
 .gb-line-now {
   position: absolute;
   top: 50%;
-  width: 9px;
-  height: 9px;
-  margin-left: -4.5px;
+  width: 2px;
+  height: 24px;
+  margin-left: -1px;
   transform: translateY(-50%);
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 0 0 2px var(--brand);
+  border-radius: var(--radius-pill);
+  background: var(--brand-ink);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 .gb-ruler-labels {
   position: relative;
@@ -7793,9 +7800,9 @@ span.gb-time.gb-input {
 .gb-ruler-labels .is-end {
   transform: translateX(-100%);
 }
-/* A track with marks is 22px tall at the marks; the hours sit under that. */
+/* The now line is 24px tall; the hours sit under that. */
 .gb-ruler-line {
-  min-height: 22px;
+  min-height: 24px;
 }
 .gb-ruler-hours {
   display: flex;

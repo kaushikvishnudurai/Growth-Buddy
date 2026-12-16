@@ -1,0 +1,200 @@
+/* =====================================================================
+   Growth Buddy — Simple skin
+   ---------------------------------------------------------------------
+   For someone opening the app for the first time. After Google Fit:
+   plain white canvas, one calm blue, flat cards drawn by a hairline
+   instead of a shadow, a Material-style nav whose active tab gets a pill
+   behind its icon, and bigger, plainer targets everywhere.
+
+   Same contract as premium.css: everything is scoped to
+   html[data-simple='on'], loads on demand (app.js applySkin), and no
+   component markup changes. Premium and Simple are never on together
+   (settings.js setLook).
+
+   ponytail: the ramps are remapped rather than every component restyled.
+   Coral becomes Google blue and the warm greys become neutral greys, so
+   every bar, ring, dot and fill that names a ramp step follows for free.
+   Contrast of these pairs (both themes, AA) was checked by hand when this
+   was written: contrast.test.mjs reads tokens.css only, not skins.
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   1. Tokens
+   html[data-simple='on'] is (0,1,1): it outranks :root and
+   [data-theme='dark'], so the ramp swap reaches both themes.
+   --------------------------------------------------------------------- */
+html[data-simple='on'] {
+  /* Google blue, on the coral ramp's steps. --brand (500) is bars and rings;
+     --brand-fill / --brand-ink (700) carry white text / are text: 5.4:1. */
+  --coral-50: #E8F0FE;
+  --coral-100: #D3E3FD;
+  --coral-200: #AECBFA;
+  --coral-300: #8AB4F8;
+  --coral-400: #669DF6;
+  --coral-500: #4285F4;
+  --coral-600: #1A73E8;
+  --coral-700: #1967D2;
+  --coral-800: #185ABC;
+  --coral-900: #174EA6;
+
+  /* Neutral greys in place of the toasted ones. */
+  --warm-0: #FFFFFF;
+  --warm-25: #FFFFFF;
+  --warm-50: #F1F3F4;
+  --warm-100: #E8EAED;
+  --warm-200: #DADCE0;
+  --warm-300: #C4C7C5;
+  --warm-400: #A9ACAA;
+  --warm-500: #8E918F;
+  --warm-600: #5E6266;
+  --warm-700: #444746;
+  --warm-800: #303134;
+  --warm-900: #1F1F1F;
+  --warm-925: #1B1B1C;
+  --warm-950: #131314;
+
+  /* One plain face. Bricolage's quirks are the playful skin's voice. */
+  --font-display: var(--font-body);
+
+  /* Rounder, like Material 3 cards and chips. */
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-2xl: 28px;
+
+  /* Calm motion: no overshoot. */
+  --ease-bounce: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html[data-simple='on']:not([data-theme='dark']) {
+  --bg: #FFFFFF;
+  --bg-subtle: #F8F9FA;
+  --surface: #FFFFFF;
+  --surface-2: #F1F3F4;
+  --surface-3: #E8EAED;
+  --fg1: #1F1F1F;
+  --fg2: #444746;
+  --fg3: #5E6266;
+  --border: #E3E3E3;
+  --border-strong: #C4C7C5;
+  --control-edge: #747775;
+  --danger: #C5221F;
+  --brand-soft-fg: #174EA6;
+  --success: #1E8E3E;
+  --success-soft: #E6F4EA;
+  --success-soft-fg: #137333;
+  --nav-bg: #FFFFFF;
+  --nav-pill: #D3E3FD;
+
+  /* Barely-there elevation: the hairline does the work, not the shadow. */
+  --shadow-xs: 0 1px 2px rgba(60, 64, 67, 0.08);
+  --shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.1);
+  --shadow-md: 0 1px 3px rgba(60, 64, 67, 0.1);
+  --shadow-lg: 0 2px 6px rgba(60, 64, 67, 0.15), 0 1px 2px rgba(60, 64, 67, 0.1);
+  --shadow-xl: 0 8px 24px rgba(60, 64, 67, 0.2), 0 2px 6px rgba(60, 64, 67, 0.12);
+  --shadow-brand: none;
+}
+
+html[data-simple='on'][data-theme='dark'] {
+  --bg: #131314;
+  --bg-subtle: #0E0E0F;
+  --surface: #1E1F20;
+  --surface-2: #282A2C;
+  --surface-3: #333537;
+  --fg1: #E3E3E3;
+  --fg2: #C4C7C5;
+  --fg3: #A9ACAA;
+  --border: #333537;
+  --border-strong: #444746;
+  --control-edge: #8E918F;
+  --ring: #8AB4F8;
+  --danger: #F28B82;
+  --brand-ink: #8AB4F8;
+  --brand-hover: #A8C7FA;
+  --brand-soft: rgba(138, 180, 248, 0.16);
+  --brand-soft-fg: #A8C7FA;
+  --nav-bg: #1E1F20;
+  --nav-pill: rgba(138, 180, 248, 0.24);
+  --shadow-brand: none;
+}
+
+/* ---------------------------------------------------------------------
+   2. Surfaces — flat, outlined, no lift
+   --------------------------------------------------------------------- */
+html[data-simple='on'] .gb-card,
+html[data-simple='on'] .gb-note-card,
+html[data-simple='on'] .gb-login-card {
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+/* ---------------------------------------------------------------------
+   3. Chrome — Material nav: solid bar, labels always, pill on the active icon
+   --------------------------------------------------------------------- */
+html[data-simple='on'] .gb-nav {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-simple='on'] .gb-nav-tab span {
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+html[data-simple='on'] .gb-nav-tab.is-active {
+  color: var(--fg1);
+}
+html[data-simple='on'] .gb-nav-tab.is-active svg {
+  box-sizing: content-box;
+  padding: 4px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--nav-pill);
+  color: var(--brand-soft-fg);
+}
+/* The sprout is the playful skin's mark; the pill already says where you are. */
+html[data-simple='on'] .gb-nav-tab.is-active::before,
+html[data-simple='on'] .gb-nav-tab.is-active::after {
+  display: none;
+}
+@media (min-width: 1024px) {
+  html[data-simple='on'] .gb-nav-tab.is-active svg {
+    padding: 4px 12px;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   4. Controls — flat pills, 48px targets, no chunky press edge
+   --------------------------------------------------------------------- */
+html[data-simple='on'] .gb-btn {
+  border-radius: var(--radius-pill);
+  min-height: 48px;
+  font-weight: 600;
+}
+html[data-simple='on'] .gb-btn--primary,
+html[data-simple='on'] .gb-btn--primary:active {
+  box-shadow: none;
+  transform: none;
+}
+html[data-simple='on'] .gb-btn--secondary {
+  box-shadow: inset 0 0 0 1px var(--control-edge);
+}
+html[data-simple='on'] .gb-btn:active {
+  transform: none;
+  filter: brightness(0.94);
+}
+html[data-simple='on'] .gb-iconbtn,
+html[data-simple='on'] .gb-icon-btn {
+  border-radius: 50%;
+}
+
+/* ---------------------------------------------------------------------
+   5. Type — headings plain
+   --------------------------------------------------------------------- */
+html[data-simple='on'] .gb-sectiontitle :is(h2, h3) {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-simple='on'] .gb-btn:active {
+    filter: none;
+  }
+}

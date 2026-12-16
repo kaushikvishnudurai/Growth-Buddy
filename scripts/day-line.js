@@ -80,12 +80,10 @@ function rulerHours() {
 // Today and the now ring are the account's clock (home-order.js), as on Home.
 export function DayRuler(list, key, isToday = key === accountToday(), bands = null) {
   let now = null;
+  let nowAt = null;
   if (isToday) {
-    const min = accountMinutes();
-    now = h('span', {
-      class: 'gb-line-now',
-      style: { left: (min / 1440) * 100 + '%' },
-    });
+    nowAt = (accountMinutes() / 1440) * 100 + '%';
+    now = h('span', { class: 'gb-line-now', style: { left: nowAt } });
   }
   // Each mark's start time above it; one that would crowd the last shown
   // (under 2.5 hours on) gives way, the list below still names them all.
@@ -105,7 +103,8 @@ export function DayRuler(list, key, isToday = key === accountToday(), bands = nu
   });
   return h(
     'div',
-    { class: 'gb-ruler' },
+    // --now fills the day so far (app.css), so the bar reads as time used, not a control.
+    { class: 'gb-ruler', style: nowAt ? { '--now': nowAt } : null },
     labels.length ? h('div', { class: 'gb-ruler-labels', 'aria-hidden': 'true' }, labels) : null,
     DayLine(list, 'gb-ruler-line', now, bands),
     h(

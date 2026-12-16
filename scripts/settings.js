@@ -60,9 +60,9 @@ import {
 } from './chime.js';
 
 // Bound from app.js on every open (bind()), before any code below runs.
-let PREMIUM_KEY,
-  loadPremiumCss,
-  applyPremium,
+let SKIN_KEYS,
+  loadSkinCss,
+  applySkin,
   TEXT_SCALE_KEY,
   applyTextScale,
   state,
@@ -123,9 +123,9 @@ let PREMIUM_KEY,
   render;
 function bind(ctx) {
   ({
-    PREMIUM_KEY,
-    loadPremiumCss,
-    applyPremium,
+    SKIN_KEYS,
+    loadSkinCss,
+    applySkin,
     TEXT_SCALE_KEY,
     applyTextScale,
     state,
@@ -217,15 +217,26 @@ function timeFormatPref() {
   return p && (p.timeFormat === '12' || p.timeFormat === '24') ? p.timeFormat : detectTimeFormat();
 }
 
-function togglePremium() {
+/* 'classic' | 'premium' | 'simple'. The skins are exclusive: turning one on
+   turns the other off, and both flags are saved so another device agrees. */
+const LOOK_TOAST = {
+  classic: 'Back to the classic look.',
+  premium: 'Premium look on.',
+  simple: 'Simple look on.',
+};
+function setLook(look) {
   const apply = () => {
-    state.premium = !state.premium;
-    applyPremium(state.premium);
-    try {
-      CacheStorage.setItem(PREMIUM_KEY, state.premium ? '1' : '0');
-    } catch (_) {}
-    saveUiPrefs({ premium: state.premium });
-    toastSuccess(state.premium ? 'Premium look on.' : 'Back to the classic look.');
+    const patch = {};
+    for (const name of Object.keys(SKIN_KEYS)) {
+      state[name] = name === look;
+      applySkin(name, state[name]);
+      try {
+        CacheStorage.setItem(SKIN_KEYS[name], state[name] ? '1' : '0');
+      } catch (_) {}
+      patch[name] = state[name];
+    }
+    saveUiPrefs(patch);
+    toastSuccess(LOOK_TOAST[look]);
     render();
   };
   // Every surface changes at once, so cut-to-black reads as a glitch. A view
@@ -236,9 +247,9 @@ function togglePremium() {
     if (document.startViewTransition && !reduce) document.startViewTransition(apply);
     else apply();
   };
-  // Turning it on: fetch the skin first, so the transition's new frame has it.
-  if (state.premium) run();
-  else loadPremiumCss().then(run, () => toastError(null, 'Could not load the premium look.'));
+  // Turning a skin on: fetch it first, so the transition's new frame has it.
+  if (look === 'classic') run();
+  else loadSkinCss(look).then(run, () => toastError(null, 'Could not load that look.'));
 }
 
 async function saveProfileDetails(payload) {
@@ -711,17 +722,16 @@ function customisePanes() {
     h(
       'div',
       { class: 'gb-field-hint' },
-      'Premium adds softer shadows, frosted glass and a bit more life to every tap.'
+      'Premium adds softer shadows, frosted glass and a bit more life to every tap. Simple is plain and calm, with bigger buttons: easiest when you are starting out.'
     ),
     segmented(
       [
         { value: 'classic', label: 'Classic' },
         { value: 'premium', label: 'Premium' },
+        { value: 'simple', label: 'Simple' },
       ],
-      state.premium ? 'premium' : 'classic',
-      (v) => {
-        if ((v === 'premium') !== state.premium) togglePremium();
-      }
+      state.simple ? 'simple' : state.premium ? 'premium' : 'classic',
+      (v) => setLook(v)
     ).node
   );
 

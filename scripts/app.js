@@ -411,49 +411,54 @@ function followSystemTheme() {
   });
 }
 
-/* ---- Premium skin ----
-   One attribute on <html> swaps the whole look; styles/premium.css is scoped
-   to it. Nothing else in the app branches on this — keep it that way, a skin
-   that needs JS forks is not a skin.
-   The stylesheet loads on demand (it is 21 kB of render-blocking CSS that is
-   inert for everyone with the toggle off), and the attribute only turns 'on'
+/* ---- Skins (premium, simple) ----
+   One attribute on <html> swaps the whole look; styles/<skin>.css is scoped
+   to it. Nothing else in the app branches on a skin — keep it that way, a skin
+   that needs JS forks is not a skin. At most one is on (settings.js setLook).
+   The stylesheet loads on demand (premium is 21 kB of render-blocking CSS that
+   is inert for everyone with the toggle off), and the attribute only turns 'on'
    once it has: 'on' with the rules missing would paint the classic look and
    then jump. At boot, 'loading' hides #root (app.css) until then, so a reload
-   with premium on never shows a classic frame. Precached like every chunk. */
-const PREMIUM_KEY = 'gb.premium';
-function loadPremium() {
+   with a skin on never shows a classic frame. Precached like every chunk. */
+const SKINS = {
+  premium: () => import('../styles/premium.css'),
+  // Google Fit-style: plain white, one blue, flat outlined cards, bigger targets.
+  simple: () => import('../styles/simple.css'),
+};
+const SKIN_KEYS = { premium: 'gb.premium', simple: 'gb.simple' };
+function loadSkin(name) {
   try {
-    return CacheStorage.getItem(PREMIUM_KEY) === '1';
+    return CacheStorage.getItem(SKIN_KEYS[name]) === '1';
   } catch (_) {
     return false;
   }
 }
-let premiumCss = null;
-let premiumCssReady = false;
-function loadPremiumCss() {
-  premiumCss =
-    premiumCss ||
-    import('../styles/premium.css').then(
+const skinCss = {};
+const skinReady = {};
+function loadSkinCss(name) {
+  skinCss[name] =
+    skinCss[name] ||
+    SKINS[name]().then(
       () => {
-        premiumCssReady = true;
+        skinReady[name] = true;
       },
       (err) => {
-        premiumCss = null; // let the next toggle try again
+        skinCss[name] = null; // let the next toggle try again
         throw err;
       }
     );
-  return premiumCss;
+  return skinCss[name];
 }
-function applyPremium(on, hideUntilReady = false) {
+function applySkin(name, on, hideUntilReady = false) {
   const el = document.documentElement;
-  if (!on || premiumCssReady) {
-    el.setAttribute('data-premium', on ? 'on' : 'off');
+  if (!on || skinReady[name]) {
+    el.setAttribute('data-' + name, on ? 'on' : 'off');
     return;
   }
-  if (hideUntilReady) el.setAttribute('data-premium', 'loading');
-  loadPremiumCss().then(
-    () => applyPremium(state.premium),
-    () => el.setAttribute('data-premium', 'off') // offline and never cached: classic, not blank
+  if (hideUntilReady) el.setAttribute('data-' + name, 'loading');
+  loadSkinCss(name).then(
+    () => applySkin(name, state[name]),
+    () => el.setAttribute('data-' + name, 'off') // offline and never cached: classic, not blank
   );
 }
 
@@ -511,7 +516,8 @@ const CAL_BOOT_DAY = sharedTodayKey(_bootUser && _bootUser.timezone);
 let calBootSettled = false;
 const state = {
   theme: loadTheme(),
-  premium: loadPremium(),
+  premium: loadSkin('premium'),
+  simple: loadSkin('simple'),
   textScale: loadTextScale(),
   screen: 'home',
   loading: false,
@@ -1733,10 +1739,15 @@ function hydrateUiPrefs(fromServer) {
       state.textScale = applyTextScale('normal');
       CacheStorage.removeItem(TEXT_SCALE_KEY);
     }
-    if (typeof p.premium === 'boolean' || fromServer) {
-      state.premium = p.premium === true;
-      CacheStorage.setItem(PREMIUM_KEY, state.premium ? '1' : '0');
-      applyPremium(state.premium);
+    // Exclusive (setLook): an older build that only knows premium can save
+    // premium: true over simple: true. The newer flag, simple, wins.
+    const simpleOn = (typeof p.simple === 'boolean' ? p.simple : state.simple) === true;
+    const skinOn = (name) => p[name] === true && !(name === 'premium' && simpleOn);
+    for (const name of Object.keys(SKINS)) {
+      if (typeof p[name] !== 'boolean' && !fromServer) continue;
+      state[name] = skinOn(name);
+      CacheStorage.setItem(SKIN_KEYS[name], state[name] ? '1' : '0');
+      applySkin(name, state[name]);
     }
     // Before this runs, every "Mon-Fri" reminder answers with the default —
     // so it has to happen before the calendar or Home paints their dots.
@@ -2409,17 +2420,17 @@ async function askPushOnce(needs) {
     });
     return;
   }
-  if (subscribed && !permsAsked) {
-    permsAsked = true;
-    askLockScreenRing();
-  }
+  if (subscribed) askLockScreenRing();
 }
 
 /* Ring like an alarm is on but Android 14+ has full screen notifications
    switched off: the ring can't show over the lock screen. Only a system page
    turns it back on. */
+let lockRingAsked = false; // its own once-per-session: set only when it really asks
 async function askLockScreenRing() {
-  if (!reminderRing() || (await fullScreenStatus()) !== 'blocked') return;
+  if (lockRingAsked || !reminderRing() || (await fullScreenStatus()) !== 'blocked') return;
+  if (lockRingAsked) return; // a second save got here during the await
+  lockRingAsked = true;
   openModal({
     title: 'Ring on the lock screen',
     sub: 'Your phone stops reminders from ringing over the lock screen. Switch on full screen notifications for Growth Buddy.',
@@ -3972,10 +3983,7 @@ function openMeasuredCheckin(habit) {
     danger: editing
       ? {
           label: 'Un-tick today',
-          onClick: () => {
-            plainToggleHabit(habit.id);
-            mirrorHabitToHealth(habit, null);
-          },
+          onClick: () => plainToggleHabit(habit.id),
         }
       : null,
     onPrimary: async () => {
@@ -4074,6 +4082,9 @@ async function plainToggleHabit(id) {
     const painted = toggleSignature();
     state.habits = state.habits.map((h) => (h.id === updated.id ? updated : h));
     saved = true;
+    // Every un-tick (Home, the dialog, anywhere) takes the habit's typed number
+    // back out of Health; mirrorHabitToHealth skips unlinked habits.
+    if (!updated.doneToday) mirrorHabitToHealth(updated, null);
     reconcileStreakFreeze(updated);
     celebrateMoment(habitMoment(updated, state.habits, todayKey()));
     // Said only when the count really went back up, not on the hope it did.
@@ -4210,15 +4221,24 @@ async function autoLogSleep() {
 const health = { readings: null, loading: false, available: null, syncing: false, syncedAt: null };
 const healthDays = 90;
 
-async function loadHealthReadings() {
-  if (health.loading || !state.user) return;
+/* Resolves true once the server's readings landed. A call while one is in flight
+   shares it, so a writer (mirrorHabitToHealth) never plans against the `[]` a
+   failed load leaves for the Health screen to draw. */
+let healthLoad = null;
+function loadHealthReadings() {
+  if (!state.user) return Promise.resolve(false);
+  return (healthLoad ||= loadHealthReadingsOnce().finally(() => (healthLoad = null)));
+}
+async function loadHealthReadingsOnce() {
   health.loading = true;
   try {
     health.readings = await api('/api/health/readings?days=' + healthDays);
     autoTickHealthHabits(); // a walk typed in on another device counts here too
+    return true;
   } catch (err) {
     if (health.readings == null) health.readings = [];
     if (state.screen === 'health') toastError(err, 'Could not load your health readings.');
+    return false;
   } finally {
     health.loading = false;
     if (state.screen === 'health') render();
@@ -4473,17 +4493,32 @@ async function deleteHealthReading(id) {
    phone and other entries lack, so Health's total reads the habit's number.
    `total` null (un-ticked or cleared) takes that row back out. */
 const HABIT_HEALTH_METRIC = { steps: 'steps', distance: 'km', workout: 'minutes' };
-async function mirrorHabitToHealth(habit, total) {
+/* One at a time per habit: two quick saves would both read "no row yet" and
+   both create one, and Health would add them up. */
+const mirrorQueue = new Map(); // habitId -> the last queued mirror
+function mirrorHabitToHealth(habit, total) {
+  const next = (mirrorQueue.get(habit.id) || Promise.resolve()).then(() => mirrorHabitOnce(habit, total));
+  mirrorQueue.set(habit.id, next);
+  next.finally(() => mirrorQueue.get(habit.id) === next && mirrorQueue.delete(habit.id));
+  return next;
+}
+async function mirrorHabitOnce(habit, total) {
   const type = habit.healthLink;
   if (!type || HABIT_HEALTH_METRIC[type] !== habit.metric) return;
   try {
-    if (health.readings == null) await loadHealthReadings();
-    if (health.readings == null) return;
+    // Fresh readings or nothing: a failed load leaves `[]`, and planning against
+    // it would add the whole total on top of the phone's count.
+    if (!(await loadHealthReadings())) return;
     const { habitReadingPlan } = await import('./health-logic.js');
     const note = 'From habit ' + habit.name;
     // The phone counts what it has now, not just its last sync: the prefilled
     // count typed back would otherwise be added again on the next sync.
     const live = isNative() ? await readHealthValue(type) : null;
+    // ponytail: off the phone the gap would be sized against the phone's last
+    // sync and counted twice once it syncs more, so an account whose phone
+    // feeds this metric only gets its row removed here, never written. Upgrade:
+    // recompute the habit row after each phone sync.
+    if (live == null && total != null && health.readings.some((r) => r.type === type && r.source === 'phone')) return;
     const rows = live != null ? [...health.readings, { type, day: todayKey(), value: live, source: 'phone' }] : health.readings;
     const plan = habitReadingPlan(rows, type, todayKey(), total, note);
     if (plan.op === 'create') {
@@ -8914,7 +8949,7 @@ function openProfileSettings(initialTab) {
 /* What settings.js uses from here, by the same names. */
 function settingsContext() {
   return {
-    PREMIUM_KEY, loadPremiumCss, applyPremium, TEXT_SCALE_KEY, applyTextScale, state, pushToast,
+    SKIN_KEYS, loadSkinCss, applySkin, TEXT_SCALE_KEY, applyTextScale, state, pushToast,
     toastError, toastSuccess, loadToken, saveSession, cacheMoney, rememberMoneyVersion,
     adoptServerMoney, reloadMoneyFromServer, persistMoney, saveMoney, saveUiPrefs, notifySound, readCustomChimes, storeCustomChimes,
     newSoundId, todayKey, syncUserSession, enablePushFlow, api, withPendingWater, invalidateWeek,
@@ -15264,7 +15299,8 @@ function refreshDayIfStale() {
 }
 applyTheme(state.theme);
 followSystemTheme();
-applyPremium(state.premium, true);
+applySkin('premium', state.premium, true);
+applySkin('simple', state.simple, true);
 applyTextScale(state.textScale);
 if (state.user) {
   // Restore the screen from the URL fragment, so refreshing on /circle stays there.
