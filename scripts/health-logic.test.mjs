@@ -19,6 +19,7 @@ import {
   healthInsights,
   HEALTH_TYPES,
   HEALTH_METRICS,
+  catchUpTicks,
 } from './health-logic.js';
 
 const R = (type, value, day, source = 'manual', extra = {}) => ({ id: Math.random().toString(36), type, value, day, source, ...extra });
@@ -233,6 +234,27 @@ assert.equal(durationLabel(45), '45m');
   assert.deepEqual(habitReadingPlan([{ ...own, value: 100000 }], 'steps', '2026-11-10', 150000, N), { op: 'none' });
   assert.deepEqual(habitReadingPlan([{ ...own, day: '2026-11-09' }], 'steps', '2026-11-10', 8000, N), { op: 'create', value: 8000 });
   assert.deepEqual(habitReadingPlan([], 'distance', '2026-11-10', 5.25, N), { op: 'create', value: 5.3 });
+}
+
+// catchUpTicks: a day the phone met the target while the app stayed closed.
+{
+  const today = '2026-12-16';
+  const walk = { id: 'w', name: 'Walk', healthLink: 'steps', healthTarget: 8000, cadence: 'daily' };
+  const steps = { '2026-12-13': 9100, '2026-12-14': 7000, '2026-12-15': 8000, '2026-12-08': 12000, [today]: 9999 };
+  const valueOf = (link, day) => (link === 'steps' ? (steps[day] ?? null) : null);
+  const history = { w: { since: '2026-12-01', days: [{ date: '2026-12-15', done: true }] } };
+  const run = (over = {}) => catchUpTicks({ habits: [walk], history, today, valueOf, ...over }).map((x) => x.day);
+  // Met on day -3, not ticked, not undone: ticked. Day -2 missed the target, -1 already done,
+  // today is autoTickHabit's, and -8 is past the 7 days the server accepts.
+  assert.deepEqual(run(), ['2026-12-13']);
+  assert.deepEqual(run({ blocked: (id, day) => id === 'w' && day === '2026-12-13' }), [], 'an undone day stays undone');
+  assert.deepEqual(run({ history: { w: { since: '2026-12-14', days: [] } } }), ['2026-12-15'], 'not before the habit existed');
+  assert.deepEqual(run({ history: {} }), [], 'no history read: no guess');
+  assert.deepEqual(run({ habits: [{ ...walk, cadence: 'weekly' }] }), [], 'a weekly habit is not ticked per day');
+  assert.deepEqual(run({ habits: [{ ...walk, active: false }] }), []);
+  assert.deepEqual(run({ habits: [{ ...walk, healthTarget: null }] }), [], 'no target, nothing to meet');
+  // A row not done is a tick the user took back (or a freeze): never re-ticked.
+  assert.deepEqual(run({ history: { w: { since: '2026-12-01', days: [{ date: '2026-12-13', done: false }] } } }), ['2026-12-15']);
 }
 
 console.log('health-logic: ok');

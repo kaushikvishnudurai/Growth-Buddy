@@ -4,6 +4,7 @@ View only. Every number comes from `health-logic.js` (pure, `node scripts/health
 every write goes out through the props `app.js` passes, and `app.js` re-renders after a write
 resolves, so a sheet just closes on success. Lazily imported by the `health` entry in `SCREENS`.
 A missing value is a muted dash, never a zero. CSS: the "Health screen" section of `app.css`.
+health-logic also holds `catchUpTicks` (not used by this screen): app.js `catchUpHealthHabits` asks it which of the last 7 days a linked habit met its target with no row that day.
 
 ## Entry
 

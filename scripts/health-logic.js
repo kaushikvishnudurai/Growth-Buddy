@@ -498,3 +498,33 @@ export function healthInsights(readings, sleepByDate, today, { shown = () => tru
     .slice(0, max)
     .map(({ weight: _rank, ...x }) => x);
 }
+
+/**
+ * Catch-up ticks: the days in the `back` days before `today` on which a habit
+ * linked to a reading (healthLink + healthTarget) met its target while the app
+ * stayed closed. [{habit, day, value}], oldest first. A day qualifies only when
+ * the habit is active, daily or N-a-week (a weekly habit owes one tick a week,
+ * not one per good day), not a quit habit, already existed (`history.since`),
+ * has no row at all (`history.days`: a row not done is a tick taken back, a
+ * freeze or a note, each the user's own word), was not undone (`blocked`),
+ * and `valueOf(link, day)` (a measured number, null when unknown) reaches the
+ * target. Missing a day is the safe direction; nothing here guesses.
+ */
+export function catchUpTicks({ habits, history, today, valueOf, blocked = () => false, back = 7 }) {
+  const out = [];
+  for (const hb of habits || []) {
+    const target = Number(hb && hb.healthTarget);
+    if (!hb || !hb.healthLink || !(target > 0) || hb.active === false || hb.kind === 'quit') continue;
+    if ((hb.cadence || 'daily') === 'weekly') continue;
+    const hist = (history || {})[hb.id];
+    if (!hist) continue; // no history read: cannot tell a ticked day from an open one
+    const ticked = new Set((hist.days || []).map((d) => d.date));
+    for (let i = back; i >= 1; i--) {
+      const day = addDays(today, -i);
+      if ((hist.since && day < hist.since) || ticked.has(day) || blocked(hb.id, day)) continue;
+      const v = valueOf(hb.healthLink, day);
+      if (v != null && v >= target) out.push({ habit: hb, day, value: v });
+    }
+  }
+  return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+}

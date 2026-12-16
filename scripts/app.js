@@ -4297,6 +4297,7 @@ function turnOffAutopilotRule(key) {
    through autoTickHabit: once per habit per day, with Undo on the toast. */
 async function autoTickHealthHabits() {
   if (!featureOn('habits')) return;
+  catchUpHealthHabits();
   const linkOf = (hb) => hb.healthLink || (hb.metric === 'steps' && stepsTarget(hb.name) != null ? 'steps' : null);
   const open = (state.habits || []).filter((hb) => !hb.doneToday && hb.active !== false && linkOf(hb));
   if (!open.length) return;
@@ -4317,6 +4318,78 @@ async function autoTickHealthHabits() {
     const why = link === 'sleep' ? v + ' h of sleep' : v.toLocaleString() + ' ' + L.unit + ' on your phone';
     autoTickHabit(hb, HABIT_HEALTH_METRIC[link] === hb.metric ? v : null, why);
   });
+}
+
+/* Catch-up ticks: the days of the last week a linked habit's target was met while
+   the app stayed closed (health-logic catchUpTicks), ticked as dated check-ins
+   marked auto, one "Done for you" line each and one grouped toast with Undo.
+   Evidence only: steps and the like count when the phone contributed to that
+   day's reading, sleep from that day's sleep entry. Runs from
+   autoTickHealthHabits at most once a day per account, plus once more after the
+   phone's readings land (they may come later than the first call). The server
+   accepts 7 days back (HabitService.CHECKIN_BACK_DAYS). */
+let catchUpRanFor = null;
+async function catchUpHealthHabits() {
+  if (!state.user) return;
+  const today = todayKey();
+  const tag = state.user.id + '|' + today + '|' + (health.readings ? 'r' : '-');
+  if (catchUpRanFor === tag) return;
+  const linked = (state.habits || []).filter((hb) => hb.healthLink && Number(hb.healthTarget) > 0 && hb.active !== false);
+  if (!linked.length) return;
+  catchUpRanFor = tag;
+  const [history, { catchUpTicks, dayValue }] = await Promise.all([
+    api('/api/habits/history?days=8').catch(() => null),
+    import('./health-logic.js'),
+  ]);
+  if (!history || !state.user || todayKey() !== today) return;
+  const ap = autopilotState();
+  const sleepBy = (state.wellness && state.wellness.sleepByDate) || {};
+  const valueOf = (link, day) => {
+    if (link === 'sleep') return sleepBy[day] ? sleepHours(sleepBy[day]) : null;
+    const v = dayValue(health.readings, link, day);
+    return v && v.phone ? v.value : null; // the phone measured it; a typed number alone is not evidence here
+  };
+  const due = catchUpTicks({
+    habits: linked,
+    history,
+    today,
+    valueOf,
+    blocked: (id, day) => autopilot.blocked(ap, id, day),
+  });
+  const done = [];
+  for (const { habit, day, value } of due) {
+    // One at a time: each check-in recomputes the habit's streak on the server.
+    try {
+      const updated = await api('/api/habits/' + encodeURIComponent(habit.id) + '/checkin', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: day,
+          done: true,
+          value: HABIT_HEALTH_METRIC[habit.healthLink] === habit.metric ? value : null,
+          auto: true,
+        }),
+      });
+      state.habits = state.habits.map((x) => (x.id === updated.id ? updated : x));
+      reconcileStreakFreeze(updated);
+      const L = HEALTH_LINKS[habit.healthLink];
+      const why = habit.healthLink === 'sleep' ? value + ' h of sleep' : value.toLocaleString() + ' ' + L.unit + ' on your phone';
+      done.push({ d: day, k: 'habit', ref: habit.id, t: habit.name + ': ' + why + ', added later' });
+    } catch (_) {
+      // a refused day (a pause, a change elsewhere) is simply not caught up
+    }
+  }
+  if (!done.length) return;
+  let next = autopilotState();
+  done.forEach((e) => (next = autopilot.logAction(next, e, today)));
+  saveAutopilot(next);
+  refreshScoreLater();
+  render();
+  pushToast(
+    done.length === 1 ? 'Ticked 1 earlier day that met its goal.' : 'Ticked ' + done.length + ' earlier days that met their goal.',
+    'success',
+    8000,
+    { label: 'Undo', run: () => done.forEach(undoAutoAction) }
+  );
 }
 
 /* Last night from the phone's health store, saved as today's sleep when none is
