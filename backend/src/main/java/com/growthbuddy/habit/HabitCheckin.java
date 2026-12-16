@@ -71,6 +71,13 @@ public class HabitCheckin {
     @Column(name = "xp_paid")
     private Boolean xpPaid;
 
+    /**
+     * The app ticked this day itself from evidence (CheckinRequest.auto). Null
+     * once any hand write touches the day, which confirms it.
+     */
+    @Column(name = "auto_logged")
+    private Boolean autoLogged;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

@@ -112,4 +112,20 @@ class HabitFreezeRefundTest {
         verify(progress, times(4)).awardHabitCheckin(USER);
         verify(progress, times(3)).revokeHabitCheckin(USER);
     }
+
+    /** An automatic tick is marked; a hand write on that day confirms it (mark gone); an
+        automatic tick never relabels a day the user ticked by hand. */
+    @Test
+    void autoMarkIsSetOnlyByAnAutoTickOfAnOpenDay() {
+        service.checkin(USER, habit.getId(), new CheckinRequest(TODAY, true, null, null, null, true));
+        assertThat(row[0].getAutoLogged()).isTrue();
+        assertThat(HabitDay.of(row[0]).auto()).isTrue();
+        service.checkin(USER, habit.getId(), new CheckinRequest(TODAY, true, "felt good", null, null));
+        assertThat(row[0].getAutoLogged()).isNull();
+        service.checkin(USER, habit.getId(), new CheckinRequest(TODAY, true, null, null, null, true));
+        assertThat(row[0].getAutoLogged()).as("a hand tick stays a hand tick").isNull();
+        tick(false);
+        service.checkin(USER, habit.getId(), new CheckinRequest(TODAY, false, null, null, null, true));
+        assertThat(row[0].getAutoLogged()).as("an un-tick is never marked").isNull();
+    }
 }

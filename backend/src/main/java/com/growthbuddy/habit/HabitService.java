@@ -887,6 +887,13 @@ public class HabitService {
             c.setXpPaid(false);
         }
         boolean wasDone = c.isDone();
+        // An automatic tick marks only a day it turns done; it never relabels a
+        // hand tick. Any other write is the user's, and confirms the day.
+        if (!done || !Boolean.TRUE.equals(req.auto())) {
+            c.setAutoLogged(null);
+        } else if (!wasDone) {
+            c.setAutoLogged(true);
+        }
         // xp_paid = this day's check-in XP is held now. A tick pays when it isn't,
         // an un-tick hands it back (EXS-9), so a day holds one tick's XP however it
         // is toggled (tick/untick/protect/tick included) and a mistaken tap leaves

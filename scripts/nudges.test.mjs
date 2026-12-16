@@ -140,6 +140,7 @@ assert.deepEqual(repeatExpense(coffee, '2026-10-11', nine), {
   amount: 120,
   category: 'food',
   accountId: 'acc-1',
+  at: 9 * 60 + 10,
 });
 assert.equal(
   repeatExpense(coffee, '2026-10-11', new Date('2026-10-11T15:00:00')),

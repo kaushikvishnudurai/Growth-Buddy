@@ -141,7 +141,9 @@ import {
   stepsTarget,
   focusMinutesTarget,
   HEALTH_LINKS,
+  noteKey,
 } from './nudges.js';
+import * as autopilot from './autopilot.js';
 import {
   enablePush,
   disablePush,
@@ -3443,6 +3445,7 @@ async function loadSecondaryData() {
     // timezone, feature or preference changed on another device never arrived.
     // A pref save still out is laid over its answer (syncUserSession).
     const before = accountShape(state.user);
+    const fetchedAt = Date.now(); // runAutopilot: a Done-for-you line newer than this may not be in `money` yet
     const [goals, notifications, food, money, dailyLogs, photoHistory, weekly, me] =
       await Promise.all([
         api('/api/goals').catch(soft('goals')),
@@ -3494,6 +3497,7 @@ async function loadSecondaryData() {
       adoptServerMoney(money);
       cacheMoney();
       persistMoney(); // replays anything left unsaved by the last session
+      runAutopilot(fetchedAt);
     }
     // Sleep/mood + trends live on the backend. Merge in the server data, keep
     // the local-only photo history, and mirror to cache for offline paint.
@@ -4058,6 +4062,7 @@ async function plainToggleHabit(id) {
   // changes nothing. Two taps on the same day cancel in the outbox (toggleKey).
   const day = todayKey();
   const done = state.habits.some((h) => h.id === id && h.doneToday);
+  if (!done) forgetAutoTick(id, day);
   const op = {
     method: 'POST',
     path: '/api/habits/' + encodeURIComponent(id) + '/checkin',
@@ -4128,6 +4133,7 @@ async function autoTickHabit(habit, value, why) {
   const day = accountTodayKey();
   const key = habit.id + '|' + day;
   if (autoTickTried.has(key) || habit.doneToday || isQuitHabit(habit) || !habitDue(habit)) return;
+  if (autopilot.blocked(autopilotState(), habit.id, day)) return; // undone before, on any device
   if (togglesInFlight.has(habit.id)) return;
   autoTickTried.add(key);
   togglesInFlight.add(habit.id);
@@ -4139,6 +4145,7 @@ async function autoTickHabit(habit, value, why) {
         date: day,
         done: true,
         value: habit.metric && habit.metric !== 'none' ? value : null,
+        auto: true,
       }),
     });
   } catch (_) {
@@ -4150,14 +4157,134 @@ async function autoTickHabit(habit, value, why) {
   reconcileStreakFreeze(updated);
   reSyncDeviceAlarms();
   refreshScoreLater();
+  const entry = { d: day, k: 'habit', ref: habit.id, t: habit.name + ': ' + why };
+  saveAutopilot(autopilot.logAction(autopilotState(), entry, day));
   render();
-  pushToast(habit.name + ' ticked: ' + why + '.', 'success', 6000, {
-    label: 'Undo',
-    // Only un-ticks: never re-ticks one the user un-ticked meanwhile.
-    run: () => {
-      if ((state.habits || []).some((x) => x.id === habit.id && x.doneToday)) plainToggleHabit(habit.id);
-    },
-  });
+  pushToast(habit.name + ' ticked: ' + why + '.', 'success', 6000, { label: 'Undo', run: () => undoAutoAction(entry) });
+}
+
+/* ---- Autopilot (autopilot.js): a guess confirmed five times logs itself ----
+   Rules, the "Done for you" list and undone days live in ui_prefs.autopilot,
+   so every device agrees. Every automatic write is marked (a Money row's
+   `auto`, a check-in's `auto`), listed in Settings > Alerts > Done for you,
+   and undoable there and on its toast. */
+function autopilotState() {
+  return ((state.user && state.user.uiPrefs) || {}).autopilot || {};
+}
+function saveAutopilot(next) {
+  if (state.user) saveUiPrefs({ autopilot: next }, { quiet: true });
+}
+
+/* Home's repeat-expense prompt: Add confirms the guess, Not today breaks the run. */
+function noteExpenseGuess(guess, taken) {
+  const key = 'expense:' + noteKey(guess);
+  const ap = autopilotState();
+  if (!taken) return saveAutopilot(autopilot.skipGuess(ap, key));
+  const meta = { note: guess.note, cat: guess.category, acct: guess.accountId || null, at: guess.at, label: guess.label };
+  const next = autopilot.confirmGuess(ap, key, guess.amount, meta);
+  saveAutopilot(next);
+  if (next.r[key].on && !(ap.r && ap.r[key] && ap.r[key].on))
+    toastSuccess(guess.note + ' will add itself from now on. Settings, Alerts, Done for you lists it.');
+}
+/* Whether Home's prompt should stay quiet: the rule books it itself. */
+function expenseOnAutopilot(guess) {
+  const r = (autopilotState().r || {})['expense:' + noteKey(guess)];
+  return !!(r && r.on);
+}
+
+/* After the server's Money lands (loadSecondaryData, so boot and every return to
+   the app): a row the list booked that is gone was removed by the user, on any
+   device, and counts as an undo; then each promoted expense whose usual time has
+   passed books today, once (autoId), unless today already has that note.
+   ponytail: today only, no catch-up for days the app stayed closed: a guessed
+   expense on a day nobody saw is the wrong, unnoticed entry; missing it is safe. */
+function runAutopilot(fetchedAt) {
+  if (!state.user || !state.money || !featureOn('money')) return;
+  const today = todayKey();
+  const before = autopilotState();
+  let ap = autopilot.prune(before, today);
+  const ids = new Set((state.money.expenses || []).map((e) => e && e.id));
+  // ts newer than the fetch: booked on another device after our read, not removed.
+  for (const x of autopilot.goneMoney(ap, ids).filter((x) => !(x.ts > fetchedAt))) {
+    ap = autopilot.forget(ap, x.ref, x.d);
+    if (x.rule) ap = autopilot.recordUndo(ap, x.rule, x.d);
+  }
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes(); // repeatExpense's clock
+  const next = normalizeMoney(state.money);
+  const booked = [];
+  for (const [key, rule] of autopilot.activeRules(ap)) {
+    if (!key.startsWith('expense:') || !autopilot.firesToday(rule, today, nowMin)) continue;
+    const id = autopilot.autoId(key, today);
+    const nk = noteKey(rule.m);
+    if (autopilot.blocked(ap, id, today) || next.expenses.some((e) => e.id === id || (e.date === today && noteKey(e) === nk)))
+      continue;
+    next.expenses.unshift({
+      id,
+      amount: Number(rule.v),
+      category: rule.m.cat || 'others',
+      date: today,
+      note: rule.m.note,
+      ...(rule.m.acct ? { accountId: rule.m.acct } : {}),
+      createdAt: Date.now(),
+      auto: { rule: key },
+    });
+    const entry = { d: today, k: 'money', ref: id, rule: key, ts: Date.now(), t: rule.m.label || rule.m.note };
+    ap = autopilot.logAction(ap, entry, today);
+    booked.push(entry);
+  }
+  if (booked.length) saveMoney(next, state.money);
+  if (JSON.stringify(ap) !== JSON.stringify(autopilot.prune(before, today)) || booked.length) saveAutopilot(ap);
+  if (booked.length)
+    pushToast(
+      'Added for you: ' + booked.map((x) => x.t).join(', ') + '.',
+      'success',
+      8000,
+      { label: 'Undo', run: () => booked.forEach(undoAutoAction) }
+    );
+}
+
+/* Undo one automatic write: the Money row goes (a tombstone keeps it gone), a
+   check-in is un-ticked if still ticked, and the day is remembered so nothing
+   writes it again. A rule's second undo inside 14 days demotes it. */
+async function undoAutoAction(entry) {
+  let ap = autopilot.forget(autopilotState(), entry.ref, entry.d);
+  if (entry.rule) ap = autopilot.recordUndo(ap, entry.rule, entry.d);
+  saveAutopilot(ap);
+  if (entry.k === 'money') {
+    const next = normalizeMoney(state.money);
+    const n = next.expenses.length;
+    next.expenses = next.expenses.filter((e) => e.id !== entry.ref);
+    if (next.expenses.length !== n) saveMoney(next, state.money);
+  } else if (entry.k === 'habit') {
+    if (entry.d === accountTodayKey()) {
+      if ((state.habits || []).some((x) => x.id === entry.ref && x.doneToday)) plainToggleHabit(entry.ref);
+    } else {
+      try {
+        const updated = await api('/api/habits/' + encodeURIComponent(entry.ref) + '/checkin', {
+          method: 'POST',
+          body: JSON.stringify({ date: entry.d, done: false }),
+        });
+        state.habits = state.habits.map((x) => (x.id === updated.id ? updated : x));
+        reconcileStreakFreeze(updated);
+      } catch (err) {
+        toastError(err, 'Could not un-tick that day.');
+      }
+    }
+  }
+  render();
+}
+
+/* A hand un-tick of a day the app ticked: remembered, so it is never re-ticked. */
+function forgetAutoTick(habitId, day) {
+  const ap = autopilotState();
+  if ((ap.log || []).some((x) => x.k === 'habit' && x.ref === habitId && x.d === day))
+    saveAutopilot(autopilot.forget(ap, habitId, day));
+}
+
+/* Settings > Alerts > Done for you: rules on autopilot, and the list. */
+function turnOffAutopilotRule(key) {
+  saveAutopilot(autopilot.turnOff(autopilotState(), key));
 }
 
 /* Habits linked to a health reading (healthLink + healthTarget) tick
@@ -8918,7 +9045,7 @@ function habitDialogs() {
       state, announce, pushToast, toastError, toastSuccess, todayKey, reconcileStreakFreeze,
       isQuitHabit, freezeTokensLeft, api, habitNoteInput, refreshScoreLater, createHabit,
       updateHabit, forgetGoalHabitHistory, deleteHabit, reSyncDeviceAlarms, openModal, segmented,
-      METRIC_LABEL, accountTodayKey, metricSummary, render,
+      METRIC_LABEL, accountTodayKey, metricSummary, render, forgetAutoTick,
     });
     return m;
   });
@@ -8957,7 +9084,7 @@ function settingsContext() {
     openIcsImportDialog, snoozeMinutes, ringSettingRow, cancelReminderSnooze, waterReminderPrefs,
     reSyncDeviceAlarms, deleteReminder, deleteReminders, editReminder, openModal, segmented, relativeTime, FEATURE_DEFS, featureOn,
     featureSwitchRow, lazyScreen, repaintOverlays, privacyLink, otpBoxes, logout, endSession, render,
-    breakPrefs, breakUntilLabel, takeBreak, endBreakNow,
+    breakPrefs, breakUntilLabel, takeBreak, endBreakNow, autopilotState, undoAutoAction, turnOffAutopilotRule,
   };
 }
 
@@ -12506,6 +12633,7 @@ const SCREENS = {
         money: state.money,
         onSaveMoney: saveMoney,
         requestReceiptScan,
+        expenseGuess: { noted: noteExpenseGuess, onAutopilot: expenseOnAutopilot },
         onOpenMoney: () => setScreen('money'),
         onQuickAddWater: featureOn('water') ? (ml, day, drink) => quickAddWater(ml, day, drink, { undo: true }) : null,
         homeLayout: (state.user && state.user.homeLayout) || null,

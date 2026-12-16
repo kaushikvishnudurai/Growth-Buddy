@@ -4634,6 +4634,31 @@ button.gb-coach-chip {
   gap: 6px;
 }
 /* A one-tap nudge inside a Home card (the repeat-expense prompt, money-home.js). */
+/* "Auto": an entry the app wrote itself (autopilot.js). Money rows use money.css's
+   bank tag; this is the boot-CSS twin for the habit history and Settings. */
+.gb-auto-tag {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--fg3);
+  border: 1px solid var(--border);
+}
+.gb-auto-list { list-style: none; margin: 6px 0 12px; padding: 0; }
+.gb-auto-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.gb-auto-list li span { min-width: 0; overflow-wrap: anywhere; }
+
 .gb-nudge {
   display: flex;
   flex-wrap: wrap;

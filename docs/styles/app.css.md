@@ -149,3 +149,4 @@ buttons `gb-btn--primary|secondary|soft|success|compact`.
 - The tablet phone-frame widens 440 -> 600px at 560px, the lowest viewport breakpoint any grid
   goes two-up at. A new `min-width` grid rule below 560 would split a 440px frame. From 768px it
   is 720px and dialogs take the desktop 480px.
+- `.gb-auto-tag` is the boot-CSS "Auto" pill (habit history popover, Settings' Done for you, `.gb-auto-list` rows); Money rows use money.css's `.gb-money-bank-tag.gb-money-auto-tag`.

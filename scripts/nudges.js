@@ -156,7 +156,7 @@ export function sleepToConfirm(sleepByDate, today, now, phoneNight) {
     : null;
 }
 
-const noteKey = (e) =>
+export const noteKey = (e) =>
   String((e && e.note) || '')
     .toLowerCase()
     .replace(/\s+/g, ' ')
@@ -167,7 +167,8 @@ const noteKey = (e) =>
  * 4+ of the last 14 days, 3+ of them with a logged time, and `now` between an
  * hour before and two hours after their usual time. Not offered once one with
  * that note is already in today. The note stands in for a payee, as in
- * insights.js's hiddenSubscription. {note, amount, category, accountId} | null.
+ * insights.js's hiddenSubscription. {note, amount, category, accountId, at} | null,
+ * `at` the usual minute of the day (autopilot.js writes it once that has passed).
  */
 export function repeatExpense(expenses, today, now) {
   const t = dayNum(today);
@@ -210,6 +211,7 @@ export function repeatExpense(expenses, today, now) {
       amount: Math.round(median(g.map((e) => Number(e.amount)))),
       category,
       accountId: latest.accountId || null,
+      at: Math.round(at),
     };
   }
   if (!best) return null;

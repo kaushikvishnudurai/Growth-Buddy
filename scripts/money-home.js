@@ -29,10 +29,14 @@ import { repeatExpense } from './nudges.js';
    move it to ui_prefs if that turns out to nag. */
 const skippedNudges = new Set(); // 'YYYY-MM-DD|note'
 
-function RepeatExpenseNudge(money, onSaveMoney) {
+/* `expenseGuess` (app.js, autopilot.js): Add confirms the guess and Not today breaks
+   the run; five Adds of the same amount and it books itself, so the prompt goes quiet. */
+function RepeatExpenseNudge(money, onSaveMoney, expenseGuess) {
   const today = todayKey();
-  const guess = repeatExpense(money.expenses, today, new Date());
-  if (!guess || skippedNudges.has(today + '|' + guess.note.toLowerCase())) return null;
+  const found = repeatExpense(money.expenses, today, new Date());
+  if (!found || skippedNudges.has(today + '|' + found.note.toLowerCase())) return null;
+  const guess = { ...found, label: fmt(found.amount) + ' ' + found.note };
+  if (expenseGuess && expenseGuess.onAutopilot(guess)) return null;
   const node = h(
     'div',
     { class: 'gb-nudge', role: 'group', 'aria-label': 'Usual expense' },
@@ -61,7 +65,8 @@ function RepeatExpenseNudge(money, onSaveMoney) {
               createdAt: Date.now(),
             });
             onSaveMoney(next, money);
-            toast.success('Added ' + fmt(guess.amount) + ' ' + guess.note + '.');
+            toast.success('Added ' + guess.label + '.');
+            if (expenseGuess) expenseGuess.noted(guess, true);
           },
         },
         'Add'
@@ -74,6 +79,7 @@ function RepeatExpenseNudge(money, onSaveMoney) {
           onclick: () => {
             skippedNudges.add(today + '|' + guess.note.toLowerCase());
             node.remove();
+            if (expenseGuess) expenseGuess.noted(guess, false);
           },
         },
         'Not today'
@@ -136,7 +142,7 @@ function addExpense(money, onSaveMoney, requestReceiptScan) {
     });
 }
 
-export function MoneyHomeCard({ money, onSaveMoney, onOpen, requestReceiptScan }) {
+export function MoneyHomeCard({ money, onSaveMoney, onOpen, requestReceiptScan, expenseGuess }) {
   money = normalizeMoney(money);
   applyCurrency(money);
   const st = budgetStatus(money);
@@ -228,6 +234,6 @@ export function MoneyHomeCard({ money, onSaveMoney, onOpen, requestReceiptScan }
       )
     ),
     SalaryNudge(money, onSaveMoney),
-    RepeatExpenseNudge(money, onSaveMoney)
+    RepeatExpenseNudge(money, onSaveMoney, expenseGuess)
   );
 }

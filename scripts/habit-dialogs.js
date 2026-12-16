@@ -37,13 +37,13 @@ import { breakDays } from './break.js';
 let state, announce, pushToast, toastError, toastSuccess, todayKey, reconcileStreakFreeze,
   isQuitHabit, freezeTokensLeft, api, habitNoteInput, refreshScoreLater, createHabit, updateHabit,
   forgetGoalHabitHistory, deleteHabit, reSyncDeviceAlarms, openModal, segmented, METRIC_LABEL,
-  accountTodayKey, metricSummary, render;
+  accountTodayKey, metricSummary, render, forgetAutoTick;
 export function bind(ctx) {
   ({
     state, announce, pushToast, toastError, toastSuccess, todayKey, reconcileStreakFreeze,
     isQuitHabit, freezeTokensLeft, api, habitNoteInput, refreshScoreLater, createHabit, updateHabit,
     forgetGoalHabitHistory, deleteHabit, reSyncDeviceAlarms, openModal, segmented, METRIC_LABEL,
-    accountTodayKey, metricSummary, render,
+    accountTodayKey, metricSummary, render, forgetAutoTick,
   } = ctx);
 }
 
@@ -460,6 +460,8 @@ function habitHistoryPanel(habit) {
         protectedDay: nextDone || isQuitHabit(habit) ? false : !!(row && row.protectedDay),
         note: note != null ? note || null : row ? row.note : null,
       });
+    // The user's own word on a day the app ticked (the server drops its mark too).
+    if (row && row.auto && !nextDone) forgetAutoTick(habit.id, key);
     paint();
     try {
       const body = { date: key, done: nextDone };
@@ -555,6 +557,9 @@ function habitHistoryPanel(habit) {
         )
       ),
       logged ? h('div', { class: 'gb-field-hint' }, 'Logged ' + logged) : null,
+      done && row && row.auto
+        ? h('div', { class: 'gb-field-hint gb-hh-auto' }, h('span', { class: 'gb-auto-tag' }, 'Auto'), ' Ticked by the app from your phone or activity. Un-tick it if that is wrong.')
+        : null,
       note,
       h(
         'div',

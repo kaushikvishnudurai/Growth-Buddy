@@ -3281,6 +3281,7 @@ function ScreenDashboard({
   money,
   onSaveMoney,
   requestReceiptScan,
+  expenseGuess,
   onOpenMoney,
   onQuickAddWater,
   homeLayout,
@@ -3474,7 +3475,7 @@ function ScreenDashboard({
     goals: () => GoalsCard({ goals, goalProgress, onOpenGoals }),
     reminders: () =>
       ReminderSuggestionsCard({ habits, water, wellness, reminders, onAddSuggestedReminder }),
-    money: () => MoneyHomeCard({ money, onSaveMoney, onOpen: onOpenMoney, requestReceiptScan }),
+    money: () => MoneyHomeCard({ money, onSaveMoney, onOpen: onOpenMoney, requestReceiptScan, expenseGuess }),
     family: () => (inFamily && onOpenFamily ? FamilyMealsCard({ onOpen: onOpenFamily }) : null),
   };
 

@@ -37,6 +37,10 @@ Three files so the ~6k-line screen stays out of the boot chunk (boot 551,884 B -
   only reads it (an import can't be assigned).
 - **`money-home.js`** (boot): `MoneyHomeCard`, painted from core only. Its "Add expense" does
   `import('./money.js')` on tap and calls `openExpenseModal` with the receipt scanner (toast on failure).
+  Its repeat-expense prompt reports each Add / Not today to app.js through the `expenseGuess` prop
+  (`noted`, `onAutopilot`): five Adds of the same amount put the guess on autopilot (autopilot.js), and
+  the prompt then stays quiet because app.js `runAutopilot` books it. Such a row carries
+  `auto: {rule}` (rides in the ledger's `extra`, like `capture`) and shows the "Auto" tag in the expense list.
 - **`money.js`** (lazy chunk): imports what it uses from core, re-exports the old public names
   (`emptyMoney` … `mergeMoney`, `TOMBSTONED`, `MoneyHomeCard`) so the tests and older imports still work.
   Loaded by `SCREENS.money` and Settings' Money pane through `lazyScreen`, and on DEV boot by app.js

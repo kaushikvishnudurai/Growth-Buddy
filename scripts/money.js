@@ -5876,7 +5876,13 @@ function ScreenMoney({
                   },
                   'Auto'
                 )
-              : null,
+              : e.auto
+                ? h(
+                    'span',
+                    { class: 'gb-money-bank-tag gb-money-auto-tag', title: 'Added automatically. Settings, Alerts, Done for you lists it.' },
+                    'Auto'
+                  )
+                : null,
           e.reflection
             ? h(
                 'span',

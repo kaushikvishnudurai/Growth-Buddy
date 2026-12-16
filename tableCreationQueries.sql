@@ -229,6 +229,9 @@ CREATE TABLE IF NOT EXISTS habit_checkins (
   duration_min    INT          NULL,
   -- This day's check-in XP is paid (NULL: a row from before the column).
   xp_paid         BOOLEAN      NULL,
+  -- The app ticked this day itself from evidence (phone steps, focus minutes);
+  -- NULL once the user touches the day, which confirms it.
+  auto_logged     BOOLEAN      NULL,
   PRIMARY KEY (habit_id, log_date),
   KEY ix_habit_checkin_user_date (user_id, log_date),
   CONSTRAINT fk_habit_checkin_habit FOREIGN KEY (habit_id) REFERENCES habits(id) ON DELETE CASCADE,

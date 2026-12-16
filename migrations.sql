@@ -103,6 +103,7 @@ FROM (
   UNION ALL SELECT 'habits'                 AS table_name, 'health_link'
   UNION ALL SELECT 'habits'                 AS table_name, 'health_target'
   UNION ALL SELECT 'push_subscriptions'     AS table_name, 'endpoint_hash'
+  UNION ALL SELECT 'habit_checkins'         AS table_name, 'auto_logged'
 ) AS t
 LEFT JOIN information_schema.COLUMNS c
        ON c.table_schema = DATABASE()
@@ -807,3 +808,8 @@ SET @gb_ix := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE users ADD INDEX ix_users_wha
                FROM information_schema.statistics
                WHERE table_schema = DATABASE() AND table_name = 'users' AND index_name = 'ix_users_whatsapp');
 PREPARE gb_stmt FROM @gb_ix; EXECUTE gb_stmt; DEALLOCATE PREPARE gb_stmt;
+
+-- A habit day the app ticked by itself from evidence (HabitCheckin.autoLogged):
+-- the history panel marks it and Settings' "Done for you" lists it. NULL: a hand
+-- tick, or a row from before.
+ALTER TABLE habit_checkins ADD COLUMN auto_logged BOOLEAN NULL;

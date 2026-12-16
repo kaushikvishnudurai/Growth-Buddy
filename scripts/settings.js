@@ -120,6 +120,9 @@ let SKIN_KEYS,
   breakUntilLabel,
   takeBreak,
   endBreakNow,
+  autopilotState,
+  undoAutoAction,
+  turnOffAutopilotRule,
   render;
 function bind(ctx) {
   ({
@@ -183,8 +186,65 @@ function bind(ctx) {
     breakUntilLabel,
     takeBreak,
     endBreakNow,
+    autopilotState,
+    undoAutoAction,
+    turnOffAutopilotRule,
     render,
   } = ctx);
+}
+
+/* Settings > Alerts > Done for you (autopilot.js): rules on autopilot, each with
+   an off switch, then every automatic write of the last 14 days with Remove.
+   Repaints itself in place after each action. */
+function doneForYouBody() {
+  const box = h('div', { class: 'gb-auto-box' });
+  const paint = () => {
+    const ap = autopilotState();
+    const rules = Object.entries(ap.r || {}).filter(([, r]) => r && r.on);
+    const log = (ap.log || []).slice().reverse();
+    const row = (label, btn, run) =>
+      h(
+        'li',
+        null,
+        h('span', null, label),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'gb-btn gb-btn--ghost gb-btn--compact',
+            onclick: async () => {
+              await run();
+              paint();
+            },
+          },
+          btn
+        )
+      );
+    box.replaceChildren(
+      rules.length
+        ? h(
+            'ul',
+            { class: 'gb-auto-list', 'aria-label': 'On autopilot' },
+            ...rules.map(([key, r]) =>
+              row(
+                [h('span', { class: 'gb-auto-tag' }, 'Auto'), (r.m && (r.m.label || r.m.note)) || key],
+                'Turn off',
+                () => turnOffAutopilotRule(key)
+              )
+            )
+          )
+        : null,
+      log.length
+        ? h(
+            'ul',
+            { class: 'gb-auto-list', 'aria-label': 'Logged for you' },
+            ...log.map((x) => row(shortDay(x.d) + ' \u00b7 ' + x.t, 'Remove', () => undoAutoAction(x)))
+          )
+        : h('div', { class: 'gb-field-hint' }, 'Nothing yet.')
+    );
+  };
+  paint();
+  return box;
 }
 
 /** Entry point: app.js openProfileSettings(initialTab). */
@@ -3291,6 +3351,13 @@ function openProfileSettings(initialTab) {
       'Steady sips beat one big glass. Needs notifications turned on above.'
     ),
     waterSectionBody,
+    h('h3', { class: 'gb-settings-sec-label' }, 'Done for you'),
+    h(
+      'div',
+      { class: 'gb-field-hint' },
+      'What the app logged by itself in the last 14 days, and the guesses you confirmed five times in a row, which now add themselves. Remove anything wrong.'
+    ),
+    doneForYouBody(),
     h('h3', { class: 'gb-settings-sec-label' }, 'Take a break'),
     h(
       'div',
