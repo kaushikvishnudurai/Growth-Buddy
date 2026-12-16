@@ -15,7 +15,7 @@ import {
   rovingGroup,
 } from './gb-kit.js';
 import { MoneyHomeCard } from './money-home.js';
-import { normalizeMoney } from './money-core.js';
+import { normalizeMoney, billsDue } from './money-core.js';
 import { toast } from './toast.js';
 import { OutlookCard } from './outlook-card.js';
 /* outlook.js drags the whole Insights engine (insights.js) with it, ~20 kB of the
@@ -2430,18 +2430,6 @@ function DayTimeline({
     ],
   });
   return card;
-}
-
-/* Bills due today or overdue this month and not paid (Money's rule in
-   money.js upcomingSubs, narrowed to "now"; paid is forward-only). */
-function billsDue(money, today) {
-  const month = today.slice(0, 7);
-  const dom = +today.slice(8, 10);
-  const dim = new Date(+today.slice(0, 4), +today.slice(5, 7), 0).getDate();
-  return ((money && money.subscriptions) || [])
-    .map((s) => ({ sub: s, day: Math.min(Number(s.dueDay) || 1, dim) }))
-    .filter((x) => x.day <= dom && (x.sub.paidFor || '') < month)
-    .map((x) => ({ ...x, overdue: x.day < dom, month }));
 }
 
 /* Mark a bill paid the way the Money tab's button does: stamp paidFor and book

@@ -14,6 +14,8 @@ import {
   forget,
   blocked,
   goneMoney,
+  syncDerived,
+  undoRule,
 } from './autopilot.js';
 
 const K = 'expense:tea';
@@ -80,5 +82,22 @@ assert.equal(F.log.length, 0);
 assert.equal(blocked(F, 'b', '2026-12-16'), true);
 assert.equal(blocked(F, 'b', '2026-12-15'), false);
 assert.equal(blocked(prune(F, '2027-01-10'), 'b', '2026-12-16'), false, 'pruned after 14 days');
+
+// Bills: promoted from history, kept in step, never back on after the off switch.
+const B = 'bill:tv';
+let d = syncDerived({}, B, true, { label: 'Streaming' });
+assert.equal(d.r[B].on, true);
+assert.equal(syncDerived(d, B, false).r[B], undefined, 'history no longer holds: back to plain');
+const offB = turnOff(d, B);
+assert.equal(syncDerived(offB, B, true).r[B].on, false, 'switched off stays off');
+// Removing a booked bill demotes it at once and keeps the month for the count.
+const und = undoRule(d, { rule: B, ref: 'sub-tv-2026-12', d: '2026-12-16' });
+assert.equal(und.r[B].on, false);
+assert.equal(und.r[B].undone, '2026-12');
+assert.equal(syncDerived(und, B, false).r[B].undone, '2026-12', 'the month survives the sync');
+assert.equal(syncDerived(und, B, true).r[B].on, true, 'five fresh months later it may promote again');
+// A counted rule's undo goes through recordUndo; a recurring row (no rule state) changes nothing.
+assert.equal(undoRule(ap, { rule: K, d: '2026-12-20', ref: 'x' }).r[K].on, false, 'second undo demotes');
+assert.deepEqual(undoRule({}, { rule: 'rec:rent', d: '2026-12-16', ref: 'rec-rent-2026-12' }).r, {});
 
 console.log('autopilot.test.mjs: all passed');

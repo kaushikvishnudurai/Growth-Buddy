@@ -68,11 +68,45 @@ export function recordUndo(ap, key, day) {
   return a;
 }
 
-/** The off switch: back to a plain guess, counting from zero. */
+/** The off switch: back to a plain guess, counting from zero. A rule promoted from
+    history (a bill) stays off; a counted one comes back only by five new confirmations. */
 export function turnOff(ap, key) {
   const a = copy(ap);
-  if (a.r[key]) a.r[key] = { ...a.r[key], n: 0, on: false, u: [] };
+  if (a.r[key]) a.r[key] = { ...a.r[key], n: 0, on: false, u: [], off: true };
   return a;
+}
+
+/**
+ * A rule promoted from history rather than counted (a bill: money-core
+ * billOnAutopilot): kept in step so Settings lists it. Never re-enables one the
+ * user switched off; keeps the month a removal happened (`undone`), which the
+ * history check needs.
+ */
+export function syncDerived(ap, key, on, meta) {
+  const a = copy(ap);
+  const r = a.r[key];
+  if (on) {
+    if (!r || (!r.on && !r.off)) a.r[key] = { ...(r || {}), n: PROMOTE_AT, on: true, u: [], m: meta };
+  } else if (r && !r.off) {
+    if (r.undone) a.r[key] = { ...r, on: false };
+    else delete a.r[key];
+  }
+  return a;
+}
+
+/**
+ * The rule side of removing an automatic entry: a bill is demoted at once and
+ * remembers the month (its count starts again from zero, money-core
+ * billOnAutopilot); a counted rule takes an undo (recordUndo).
+ */
+export function undoRule(ap, entry) {
+  if (!entry || !entry.rule) return copy(ap);
+  if (entry.rule.startsWith('bill:')) {
+    const a = copy(ap);
+    a.r[entry.rule] = { ...(a.r[entry.rule] || {}), on: false, undone: String(entry.ref).slice(-7) };
+    return a;
+  }
+  return recordUndo(ap, entry.rule, entry.d);
 }
 
 /** Rules on autopilot: [[key, rule]]. */
@@ -123,7 +157,8 @@ export function blocked(ap, ref, day) {
   return ((ap && ap.no) || []).includes(ref + '|' + day);
 }
 
-/** Money lines whose row is gone (deleted anywhere, any device): each is an undo. */
+/** Money lines whose row is gone (deleted anywhere, any device): each is an undo.
+    `ids` holds the ids of expenses and income alike. */
 export function goneMoney(ap, ids) {
   return ((ap && ap.log) || []).filter((x) => x.k === 'money' && !ids.has(x.ref));
 }

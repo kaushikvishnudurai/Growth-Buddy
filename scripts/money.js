@@ -77,6 +77,9 @@ import {
   salaryDue,
   salaryDueRow,
   capturedToReview,
+  recurringDue,
+  recurringToCome,
+  materialiseRecurring,
 } from './money-core.js';
 // The document model moved to money-core.js (boot chunk); re-exported so the tests and
 // any import of these from money.js keep working.
@@ -408,83 +411,6 @@ function weeklyReview(money) {
     motivation,
     count: cur.length,
   };
-}
-
-/* ---- Recurring income & expenses ----
-   A rule: {id, kind:'income'|'expense', amount, category, accountId?, day: 1-28 |
-   'last', note, active, start:'YYYY-MM-DD', postedFor?:'YYYY-MM'}. For income,
-   `category` is the source ('salary' | 'other'). On a Money visit each active rule
-   whose day this month has come is posted as a ledger row with the id
-   `rec-<ruleId>-<YYYY-MM>`: deterministic, so two devices posting the same month
-   upsert one row, never two. `postedFor` (forward-only, kept by mergeMoney) stops a
-   deleted occurrence coming back. Only the current month is posted: a missed
-   month is not backfilled, because the person has most likely logged it by hand.
-   A day before `start` (the rule was made after it) waits for next month.
-   Amounts are in the home currency. */
-function recurDate(rule, ym) {
-  const [y, mo] = ym.split('-').map(Number);
-  const dim = new Date(y, mo, 0).getDate();
-  const d = rule.day === 'last' ? dim : Math.min(dim, Math.max(1, Math.round(Number(rule.day) || 1)));
-  return ym + '-' + String(d).padStart(2, '0');
-}
-function recurId(rule, ym) {
-  return 'rec-' + rule.id + '-' + ym;
-}
-function recurOpen(money, rule, ym) {
-  if (!rule || !rule.active || !(Number(rule.amount) > 0)) return false;
-  if ((rule.postedFor || '') >= ym) return false;
-  const date = recurDate(rule, ym);
-  if (rule.start && date < rule.start) return false;
-  const list = rule.kind === 'income' ? money.income : money.expenses;
-  return !(list || []).some((x) => x && x.id === recurId(rule, ym));
-}
-/* Occurrences due by today and not posted: [{rule, id, date}]. Pure. */
-function recurringDue(money, today = todayKey()) {
-  const ym = today.slice(0, 7);
-  return (money.recurring || [])
-    .filter((r) => recurOpen(money, r, ym) && recurDate(r, ym) <= today)
-    .map((rule) => ({ rule, id: recurId(rule, ym), date: recurDate(rule, ym) }));
-}
-/* Still ahead this month: the forecast's "to come". */
-function recurringToCome(money, today = todayKey()) {
-  const ym = today.slice(0, 7);
-  return (money.recurring || [])
-    .filter((r) => recurOpen(money, r, ym) && recurDate(r, ym) > today)
-    .map((rule) => ({ rule, id: recurId(rule, ym), date: recurDate(rule, ym) }));
-}
-/* Posts what recurringDue found into `m` (mutates). Returns how many. */
-function materialiseRecurring(m, today = todayKey()) {
-  const due = recurringDue(m, today);
-  const ym = today.slice(0, 7);
-  for (const { rule, id, date } of due) {
-    const acc = rule.accountId ? { accountId: rule.accountId } : {};
-    if (rule.kind === 'income') {
-      m.income = [
-        {
-          id,
-          amount: Number(rule.amount),
-          source: rule.category === 'other' ? 'other' : 'salary',
-          label: rule.note || (rule.category === 'other' ? 'Income' : 'Salary'),
-          date,
-          ...acc,
-        },
-      ].concat(m.income || []);
-    } else {
-      m.expenses = [
-        {
-          id,
-          amount: Number(rule.amount),
-          category: rule.category || 'others',
-          note: rule.note || '',
-          date,
-          ...acc,
-        },
-      ].concat(m.expenses || []);
-    }
-    const x = (m.recurring || []).find((r) => r.id === rule.id);
-    if (x) x.postedFor = ym;
-  }
-  return due.length;
 }
 
 /* 9 / 24 — monthly forecast.
@@ -3227,7 +3153,6 @@ let expShown = EXP_PAGE; // rows of "This month" revealed by Show more
 let expMonth = null; // 'YYYY-MM' the expense list shows; null = this month
 let loanOrder = null; // loan ids as last shown, so Settle/Undo doesn't move a row
 let moneyRoot = null;
-let recurPosting = false; // a repeat post is queued; one at a time
 /* History older than the 400-day load, fetched a page at a time by "Load older"
    (GET /api/money/tx?before=). View-only: it lives here, never in the document, so
    a save neither re-sends it nor reads its absence as deletes. Its rows can't be
@@ -3322,18 +3247,9 @@ function ScreenMoney({
   moneyRoot = root;
   const save = (next, base) => onSaveMoney(next, base);
   const commit = (mutator) => commitOn(money, save, mutator);
-  // Repeats whose day has come are posted on the visit (ids `rec-<id>-<month>`, so a
-  // second device posting the same month upserts the same row). After this render,
-  // not during it: a save repaints the screen synchronously.
-  if (!recurPosting && recurringDue(money).length) {
-    recurPosting = true;
-    setTimeout(() => {
-      recurPosting = false;
-      let n = 0;
-      commit((m) => (n = materialiseRecurring(m)));
-      if (n) toast.success(n === 1 ? 'Logged 1 monthly repeat.' : 'Logged ' + n + ' monthly repeats.');
-    }, 0);
-  }
+  // Repeats whose day has come are posted by app.js runAutopilot after every load
+  // (boot and each return to the app), marked Auto and listed in Done for you; the
+  // screen no longer posts them itself, or its rows would carry no mark.
 
   /* ---- Accounts card: where the money is, right under "what did I spend" ---- */
   function accountsCard() {
@@ -7039,6 +6955,9 @@ function ScreenMoney({
                       'div',
                       { class: 'gb-money-exp-note' },
                       incomeName(e),
+                      e.auto && !e.capture
+                        ? h('span', { class: 'gb-money-bank-tag gb-money-auto-tag', title: 'Added automatically. Settings, Alerts, Done for you lists it.' }, 'Auto')
+                        : null,
                       e.capture
                         ? h(
                             'span',

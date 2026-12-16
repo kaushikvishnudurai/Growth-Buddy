@@ -19,7 +19,7 @@ globalThis.Date = class extends RealDate {
 };
 
 const { _calc, normalizeMoney, ledgerCsv, searchExpenses } = await import('./money.js');
-const { applyCurrency, fmt } = await import('./money-core.js');
+const { applyCurrency, fmt, billOnAutopilot, billsDue } = await import('./money-core.js');
 const {
   forecast,
   upcomingSubs,
@@ -204,10 +204,10 @@ const ex = (id, amount, date, category = 'food') => ({ id, amount, date, categor
 // ---- recurring income & expenses ----
 {
   const rules = [
-    { id: 'rent', kind: 'expense', amount: 9000, category: 'home', day: 1, active: true, accountId: 'bank', note: 'Rent', start: '2026-09-01' },
-    { id: 'pay', kind: 'income', amount: 50000, category: 'salary', day: 'last', active: true, start: '2026-09-01' },
-    { id: 'sip', kind: 'expense', amount: 2000, category: 'others', day: 25, active: true, start: '2026-09-01' },
-    { id: 'gym', kind: 'expense', amount: 800, category: 'others', day: 5, active: false, start: '2026-09-01' },
+    { id: 'rent', kind: 'expense', amount: 9000, category: 'home', day: 1, active: true, accountId: 'bank', note: 'Rent', start: '2026-10-01' },
+    { id: 'pay', kind: 'income', amount: 50000, category: 'salary', day: 'last', active: true, start: '2026-10-01' },
+    { id: 'sip', kind: 'expense', amount: 2000, category: 'others', day: 25, active: true, start: '2026-10-01' },
+    { id: 'gym', kind: 'expense', amount: 800, category: 'others', day: 5, active: false, start: '2026-10-01' },
     // Made on the 20th for the 10th: this month's day was before it existed.
     { id: 'new', kind: 'expense', amount: 300, category: 'food', day: 10, active: true, start: '2026-10-20' },
   ];
@@ -238,6 +238,52 @@ const ex = (id, amount, date, category = 'food') => ({ id, amount, date, categor
   const inc = doc({ recurring: [{ ...rules[1], day: 15 }] });
   materialiseRecurring(inc);
   assert.deepEqual(inc.income[0], { id: 'rec-pay-2026-10', amount: 50000, source: 'salary', label: 'Salary', date: '2026-10-15' });
+}
+
+// ---- recurring catch-up: months the app was never opened in (today 2026-10-20) ----
+{
+  const rent = { id: 'rent', kind: 'expense', amount: 9000, category: 'home', day: 1, active: true, note: 'Rent', start: '2026-07-15' };
+  // Two months missed (Aug was the last posted): Sep and Oct both book, once, oldest first.
+  const m = doc({ recurring: [{ ...rent, postedFor: '2026-08' }] });
+  assert.deepEqual(recurringDue(m).map((x) => x.id), ['rec-rent-2026-09', 'rec-rent-2026-10']);
+  assert.equal(materialiseRecurring(m), 2);
+  assert.equal(m.recurring[0].postedFor, '2026-10', 'postedFor ends on the newest month');
+  assert.equal(materialiseRecurring(m), 0, 'booked once');
+  // A removed (tombstoned) backfilled month is not rebooked: postedFor is past it.
+  m.expenses = m.expenses.filter((e) => e.id !== 'rec-rent-2026-09');
+  assert.equal(materialiseRecurring(m), 0, 'a removed month stays removed');
+  // At most two months back, and never before the rule's start.
+  const old = doc({ recurring: [{ ...rent, start: '2026-01-01' }] });
+  assert.deepEqual(recurringDue(old).map((x) => x.id), ['rec-rent-2026-08', 'rec-rent-2026-09', 'rec-rent-2026-10']);
+  assert.deepEqual(recurringDue(doc({ recurring: [{ ...rent, start: '2026-09-10' }] })).map((x) => x.id), ['rec-rent-2026-10'], 'Sep 1 is before a Sep 10 start');
+  // The person logged September's rent by hand: that month is theirs, not booked again.
+  const hand = doc({ recurring: [{ ...rent, postedFor: '2026-08' }], expenses: [ex('h1', 9000, '2026-09-03', 'home')] });
+  assert.deepEqual(recurringDue(hand).map((x) => x.id), ['rec-rent-2026-10']);
+  // ...but a different amount that month is not the rent.
+  const other = doc({ recurring: [{ ...rent, postedFor: '2026-08' }], expenses: [ex('h2', 450, '2026-09-03', 'home')] });
+  assert.equal(recurringDue(other).length, 2);
+}
+
+// ---- bills that book themselves: five months paid unchanged (today 2026-10-20) ----
+{
+  const sub = { id: 'tv', name: 'Streaming', amount: 649, dueDay: 12, category: 'bills' };
+  const paid = (months, amount = 649) => months.map((ym) => ex('sub-tv-' + ym, amount, ym + '-12', 'bills'));
+  const five = ['2026-05', '2026-06', '2026-07', '2026-08', '2026-09'];
+  assert.equal(billOnAutopilot(doc({ expenses: paid(five) }), sub), true, 'five months unchanged');
+  assert.equal(billOnAutopilot(doc({ expenses: paid(five.slice(1)) }), sub), false, 'four is not five');
+  assert.equal(billOnAutopilot(doc({ expenses: paid(['2026-04', '2026-05', '2026-06', '2026-07', '2026-08']) }), sub), false, 'a gap last month breaks it');
+  const changed = paid(five);
+  changed[4] = ex('sub-tv-2026-09', 699, '2026-09-12', 'bills');
+  assert.equal(billOnAutopilot(doc({ expenses: changed }), sub), false, 'a price change: not a fixed amount');
+  assert.equal(billOnAutopilot(doc({ expenses: paid(five) }), { ...sub, amount: 0 }), false, 'no amount, no booking');
+  // Removed once (undone in Aug): months up to it are out of the count, so it starts from zero.
+  assert.equal(billOnAutopilot(doc({ expenses: paid(five) }), sub, undefined, '2026-08'), false);
+  assert.equal(billOnAutopilot(doc({ expenses: paid(five) }), sub, undefined, '2026-04'), true, 'an old undo has aged out of the window');
+  assert.equal(billOnAutopilot(doc({ expenses: paid(five) }), sub, undefined, '2026-10'), false, 'not again the month it was undone');
+  // billsDue: due by today and unpaid this month.
+  assert.deepEqual(billsDue(doc({ subscriptions: [sub] })).map((b) => [b.sub.id, b.month, b.overdue]), [['tv', '2026-10', true]]);
+  assert.equal(billsDue(doc({ subscriptions: [{ ...sub, paidFor: '2026-10' }] })).length, 0);
+  assert.equal(billsDue(doc({ subscriptions: [{ ...sub, dueDay: 25 }] })).length, 0, 'not due yet');
 }
 
 // ---- budget rollover ----

@@ -4,7 +4,7 @@ Exports: `emptyMoney()`, `normalizeMoney(m)` (returns COPIES of the ledger array
 `MoneyCustomisePane(money, save)`, `ScreenMoney`, `openExpenseModal` (for money-home.js), `MoneyHomeCard` (re-export), `searchExpenses` (for its test),
 `removeDocItem(m, key, id)` + `TOMBSTONED`, `ledgerCsv(money)`, and `_calc` (the pure engines —
 `forecast`, `upcomingSubs`, `budgetStatus`, `logStreak`, `bestStreak`, `loanLeft`, `loanOutstanding`,
-`loanMove`, `recurringDue`, `recurringToCome`, `materialiseRecurring`, `toHomeAmount`, `challengeProgress`, `challengeEnd`, `newSubscription` — for
+`loanMove`, `recurringDue`, `recurringToCome`, `materialiseRecurring` (re-exported from core), `toHomeAmount`, `challengeProgress`, `challengeEnd`, `newSubscription` — for
 `money-calc.test.mjs`, which pins the clock by swapping `Date`).
 
 The screen still sees **one doc** (`GET /api/money`), but it is stored in two places: `expenses`,
@@ -59,7 +59,7 @@ accounts[]  {id, name, kind:'cash'|'bank'|'card'|'wallet', openingBalance, balan
 loans[]     {id, direction:'given'|'received', party, amount, date, note, settled, accountId?, repaid?[{id?, amount, date, accountId?, final?}]}   (accountId = optional "Given from" / "Received into". `loanMove(m, loan, gone, was)` rebuilds the loan's transfers whole: `loan-<id>` for the full amount on the loan's date (lent = out, no `to`; borrowed = in, no `from`), and `loan-<id>-r<key>` per repayment on ITS date (key = the repayment's own `id`, minted in `openRepay` so two devices repaying at once write two rows; an id-less old one keeps its index `r<i>`) through its own account ("Repaid into" / "Paid from" in `openRepay`, default the loan's; Skip = no move). Settling records the last part as `final` too; Undo drops it. A loan settled before that (no `final`) gets `loan-<id>-s` for the rest, so old balances come out as before. `gone` = deleted: every move goes. Only 400 days of ledger are loaded, so delete and Undo (`was` = the loan before) also put every id the loan may have had in `m.ledgerDeletes`, which `ledgerDiff` sends as deletes (a missing id is a no-op server-side) and `docPart` never stores)   ("Split a bill" writes one 'given' row per person, note `Split: …`)
 goals[]     {id, name, target, dueDate, contribs[{id?, amount,date}]}   (new contributions carry an id, so two equal ones from two devices stay two in `applyDocDiff`)
 recurring[] {id, kind:'income'|'expense', amount, category (income: 'salary'|'other'), accountId?, day: 1-28|'last', note, active, start:'YYYY-MM-DD', postedFor?:'YYYY-MM'}   (see Recurring below)
-subscriptions[] {id, name, amount, dueDay, category, paidFor?:'YYYY-MM', usesPerMonth?}  (built by `newSubscription`: one added after this month's due day starts `paidFor` this month, booking nothing; paid → drops out of upcomingSubs; expense id `sub-<id>-<month>`, same as the server's WhatsApp path; paid is forward-only on both sides; Mark as paid refuses a bill with no amount, as `applyPaid` does)
+subscriptions[] {id, name, amount, dueDay, category, paidFor?:'YYYY-MM', usesPerMonth?}  (built by `newSubscription`: one added after this month's due day starts `paidFor` this month, booking nothing; paid → drops out of upcomingSubs; expense id `sub-<id>-<month>`, same as the server's WhatsApp path; paid is forward-only on both sides; Mark as paid refuses a bill with no amount, as `applyPaid` does) **Bills that book themselves:** money-core `billOnAutopilot(money, sub, today, undoneMonth)` = the bill has an amount and a `sub-<id>-<YYYY-MM>` row at exactly that amount in each of the `BILL_PROMOTE_MONTHS` (5) months before this one (five unchanged Mark-as-paid confirmations, from any path) and none of them is at or before the month the user last removed an automatic one. Then app.js `runAutopilot` marks it paid and books it on its due day (`auto: {rule: 'bill:<id>'}`), this month only; a bill without a fixed amount never books itself. Removing that row (Done for you, the toast, or the Money list) un-pays the bill (`paidFor: null`) and demotes it until five fresh months.
 tombstones{} "<list>:<id>" -> ms deleted, for the TOMBSTONED doc lists (loans, goals, subscriptions, challenges, wishlist, recurring); written by `removeDocItem`, honoured by `applyDocDiff` and `mergeMoney`, pruned after 120 days by `normalizeMoney`
 budgets{}   categoryKey -> monthly limit
 rollover{}  categoryKey -> 'YYYY-MM' switched on | null (off is null, not deleted, so a merge can't turn it back on; merged mine-wins like budgets)
@@ -112,12 +112,16 @@ All keys are `YYYY-MM-DD` strings; **all range filtering is string comparison**:
 
 ## Recurring (`recurring[]`)
 
-`recurringDue(money)` = active rules whose day this month has come, on or after `start`, not yet
-`postedFor` this month and with no ledger row of id `rec-<ruleId>-<YYYY-MM>`. `ScreenMoney` posts them
-on every render where any are due (`materialiseRecurring` in a `setTimeout`, guarded by `recurPosting`:
-a save repaints synchronously). The id is deterministic, so two devices posting the same month upsert
-one row; `postedFor` (forward-only, later month wins in `applyDocDiff` and `mergeMoney`) stops a deleted occurrence coming
-back. Only the current month posts — a missed month is not backfilled. `day: 'last'` (and the picker's
+`recurringDue(money, today)` (now in **money-core.js**, so boot has it) = for each active rule, this
+month and up to `RECUR_BACKFILL` (2) months before it, oldest first: the day has come, on or after
+`start`, after `postedFor`, no ledger row of id `rec-<ruleId>-<YYYY-MM>`, and, for an earlier month only,
+no hand-made row that month for the same amount (`loggedByHand`; an expense also needs the same tag or
+note) — then the person logged it themselves. **app.js `runAutopilot`** posts them after every load
+(boot and each return to the app), marks each row `auto: {rule: 'rec:<id>'}` ("Auto" tag) and lists it in
+Settings, Alerts, Done for you; `ScreenMoney` no longer posts on its own. The id is deterministic, so two
+devices posting the same month upsert one row; `postedFor` (forward-only: `materialiseRecurring` only
+raises it, later month wins in `applyDocDiff` and `mergeMoney`) stops a deleted occurrence coming
+back, a caught-up one included. `day: 'last'` (and the picker's
 1–28) means every month has the day. Resume sets `start` to today so a day passed while paused isn't
 posted late. Amounts are home currency. UI: `recurringCard` / `openRecurring` on the Income tab
 ("Every month": add, edit, pause/resume, delete — what it already posted stays).

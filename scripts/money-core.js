@@ -1046,6 +1046,150 @@ function claimCaptured(row, words, patch) {
 }
 
 // Used by money.js / money-home.js; not a public API.
+/* ---- Recurring income & expenses ----
+   A rule: {id, kind:'income'|'expense', amount, category, accountId?, day: 1-28 |
+   'last', note, active, start:'YYYY-MM-DD', postedFor?:'YYYY-MM'}. For income,
+   `category` is the source ('salary' | 'other'). On a Money visit each active rule
+   whose day this month has come is posted as a ledger row with the id
+   `rec-<ruleId>-<YYYY-MM>`: deterministic, so two devices posting the same month
+   upsert one row, never two. `postedFor` (forward-only, kept by mergeMoney) stops a
+   deleted occurrence coming back. A month the app was never opened in is caught
+   up, at most RECUR_BACKFILL months back and never before `start`, unless the
+   ledger already has a hand-made row that month for the same amount (and, for an
+   expense, the same tag or note): then the person logged it themselves. Runs at
+   boot (app.js runAutopilot, rows marked `auto`) and on a Money visit.
+   A day before `start` (the rule was made after it) waits for next month.
+   Amounts are in the home currency. */
+const RECUR_BACKFILL = 2;
+function recurDate(rule, ym) {
+  const [y, mo] = ym.split('-').map(Number);
+  const dim = new Date(y, mo, 0).getDate();
+  const d = rule.day === 'last' ? dim : Math.min(dim, Math.max(1, Math.round(Number(rule.day) || 1)));
+  return ym + '-' + String(d).padStart(2, '0');
+}
+function recurId(rule, ym) {
+  return 'rec-' + rule.id + '-' + ym;
+}
+function recurOpen(money, rule, ym) {
+  if (!rule || !rule.active || !(Number(rule.amount) > 0)) return false;
+  if ((rule.postedFor || '') >= ym) return false;
+  const date = recurDate(rule, ym);
+  if (rule.start && date < rule.start) return false;
+  const list = rule.kind === 'income' ? money.income : money.expenses;
+  return !(list || []).some((x) => x && x.id === recurId(rule, ym));
+}
+/* Occurrences due by today and not posted: [{rule, id, date}]. Pure. */
+function addMonths(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return Math.floor(t / 12) + '-' + String((t % 12) + 1).padStart(2, '0');
+}
+/* A row the person made themselves in `ym` that is this rule's money. */
+function loggedByHand(money, rule, ym) {
+  const list = rule.kind === 'income' ? money.income : money.expenses;
+  const key = (s) => String(s || '').trim().toLowerCase();
+  return (list || []).some(
+    (x) =>
+      x &&
+      String(x.date || '').slice(0, 7) === ym &&
+      !String(x.id || '').startsWith('rec-') &&
+      Number(x.amount) === Number(rule.amount) &&
+      (rule.kind === 'income' || x.category === rule.category || (rule.note && key(x.note) === key(rule.note)))
+  );
+}
+/* Occurrences due by today and not posted, oldest first: [{rule, id, date}]. Pure. */
+function recurringDue(money, today = todayKey()) {
+  const ym = today.slice(0, 7);
+  const out = [];
+  for (const rule of money.recurring || []) {
+    for (let i = RECUR_BACKFILL; i >= 0; i--) {
+      const m = addMonths(ym, -i);
+      if (!recurOpen(money, rule, m) || recurDate(rule, m) > today) continue;
+      if (m < ym && loggedByHand(money, rule, m)) continue;
+      out.push({ rule, id: recurId(rule, m), date: recurDate(rule, m) });
+    }
+  }
+  return out;
+}
+/* Still ahead this month: the forecast's "to come". */
+function recurringToCome(money, today = todayKey()) {
+  const ym = today.slice(0, 7);
+  return (money.recurring || [])
+    .filter((r) => recurOpen(money, r, ym) && recurDate(r, ym) > today)
+    .map((rule) => ({ rule, id: recurId(rule, ym), date: recurDate(rule, ym) }));
+}
+/* Posts what recurringDue found into `m` (mutates). Returns how many. */
+function materialiseRecurring(m, today = todayKey()) {
+  const due = recurringDue(m, today);
+  for (const { rule, id, date } of due) {
+    const acc = rule.accountId ? { accountId: rule.accountId } : {};
+    if (rule.kind === 'income') {
+      m.income = [
+        {
+          id,
+          amount: Number(rule.amount),
+          source: rule.category === 'other' ? 'other' : 'salary',
+          label: rule.note || (rule.category === 'other' ? 'Income' : 'Salary'),
+          date,
+          ...acc,
+        },
+      ].concat(m.income || []);
+    } else {
+      m.expenses = [
+        {
+          id,
+          amount: Number(rule.amount),
+          category: rule.category || 'others',
+          note: rule.note || '',
+          date,
+          ...acc,
+        },
+      ].concat(m.expenses || []);
+    }
+    const x = (m.recurring || []).find((r) => r.id === rule.id);
+    if (x && (x.postedFor || '') < date.slice(0, 7)) x.postedFor = date.slice(0, 7); // forward-only
+  }
+  return due.length;
+}
+
+/* ---- Bills that book themselves (app.js runAutopilot) ----
+   A bill (subscription) paid at the same amount in each of the BILL_PROMOTE_MONTHS
+   months before this one (its rows `sub-<id>-<YYYY-MM>`, from any Mark as paid:
+   Home, Money or WhatsApp) has been confirmed unchanged five times, so this
+   month's books itself on its due day. A bill with no amount, or one whose amount
+   changed, never does: the old rows no longer match. `undoneMonth` is the month
+   the user last removed one: every month up to it is out of the count, so it
+   starts again from zero. */
+const BILL_PROMOTE_MONTHS = 5;
+function billOnAutopilot(money, sub, today = todayKey(), undoneMonth = null) {
+  const amt = Number(sub && sub.amount);
+  if (!(amt > 0)) return false;
+  const ym = today.slice(0, 7);
+  if (undoneMonth && ym <= undoneMonth) return false;
+  const paid = new Map();
+  const pre = 'sub-' + sub.id + '-';
+  for (const e of money.expenses || []) {
+    if (e && typeof e.id === 'string' && e.id.startsWith(pre)) paid.set(e.id.slice(pre.length), Number(e.amount));
+  }
+  for (let i = 1; i <= BILL_PROMOTE_MONTHS; i++) {
+    const m = addMonths(ym, -i);
+    if ((undoneMonth && m <= undoneMonth) || paid.get(m) !== amt) return false;
+  }
+  return true;
+}
+/* Bills due today or overdue this month and not paid (Money's rule in money.js
+   upcomingSubs, narrowed to "now"; paid is forward-only). Home's list and the
+   autopilot share it. */
+function billsDue(money, today = todayKey()) {
+  const month = today.slice(0, 7);
+  const dom = +today.slice(8, 10);
+  const dim = new Date(+today.slice(0, 4), +today.slice(5, 7), 0).getDate();
+  return ((money && money.subscriptions) || [])
+    .map((s) => ({ sub: s, day: Math.min(Number(s.dueDay) || 1, dim) }))
+    .filter((x) => x.day <= dom && (x.sub.paidFor || '') < month)
+    .map((x) => ({ ...x, overdue: x.day < dom, month }));
+}
+
 export {
   CUR,
   cur,
@@ -1095,4 +1239,11 @@ export {
   capturedToReview,
   matchCaptured,
   claimCaptured,
+  addMonths,
+  recurringDue,
+  recurringToCome,
+  materialiseRecurring,
+  BILL_PROMOTE_MONTHS,
+  billOnAutopilot,
+  billsDue,
 };

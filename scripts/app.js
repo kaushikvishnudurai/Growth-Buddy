@@ -101,6 +101,10 @@ import {
   matchCaptured,
   claimCaptured,
   mergedCats,
+  recurringDue,
+  materialiseRecurring,
+  billOnAutopilot,
+  billsDue,
 } from './money-core.js';
 import { quickMoney, quickCategory, currencySymbol, intentDay, dayWord, stripEmoji, capitalise } from './quick-add.js';
 import {
@@ -1266,8 +1270,9 @@ function saveMoney(next, base) {
   // from the laptop while Home's "Add expense" was open.
   const ops = docDiff(baseN, nextN);
   const had = new Set(((state.money && state.money.expenses) || []).map((e) => e.id));
-  // A new expense for today (not a posted monthly repeat) ticks "Log every expense".
-  if (diff.upserts.some((u) => u.kind === 'expense' && u.date === accountTodayKey() && !had.has(u.id) && !String(u.id).startsWith('rec-')))
+  // A new expense for today ticks "Log every expense", unless the app wrote it
+  // (a posted repeat, autopilot's `auto`): a guess must not move a streak.
+  if (diff.upserts.some((u) => u.kind === 'expense' && u.date === accountTodayKey() && !had.has(u.id) && !String(u.id).startsWith('rec-') && !u.auto))
     autoTickExpenseHabits();
   state.money = normalizeMoney(
     Object.assign(applyDocDiff(applyLedgerDiff(state.money, diff), ops), {
@@ -4194,25 +4199,68 @@ function expenseOnAutopilot(guess) {
 
 /* After the server's Money lands (loadSecondaryData, so boot and every return to
    the app): a row the list booked that is gone was removed by the user, on any
-   device, and counts as an undo; then each promoted expense whose usual time has
-   passed books today, once (autoId), unless today already has that note.
-   ponytail: today only, no catch-up for days the app stayed closed: a guessed
-   expense on a day nobody saw is the wrong, unnoticed entry; missing it is safe. */
+   device, and counts as an undo. Then, each marked `auto` with a Done-for-you line:
+   - recurring rules (the user's standing instruction) post every due month,
+     caught up as money-core recurringDue allows, whether or not Money is opened;
+   - a bill paid unchanged five months running (money-core billOnAutopilot) is
+     marked paid and booked on its due day this month; any other bill still asks;
+   - each promoted expense whose usual time has passed books today, once
+     (autoId), unless today already has that note.
+   ponytail: guessed expenses and bills are today / this month only, no catch-up:
+   a guess booked on a day nobody saw is the wrong, unnoticed entry; missing it is safe. */
 function runAutopilot(fetchedAt) {
   if (!state.user || !state.money || !featureOn('money')) return;
   const today = todayKey();
   const before = autopilotState();
   let ap = autopilot.prune(before, today);
-  const ids = new Set((state.money.expenses || []).map((e) => e && e.id));
+  const ids = new Set([...(state.money.expenses || []), ...(state.money.income || [])].map((e) => e && e.id));
   // ts newer than the fetch: booked on another device after our read, not removed.
   for (const x of autopilot.goneMoney(ap, ids).filter((x) => !(x.ts > fetchedAt))) {
-    ap = autopilot.forget(ap, x.ref, x.d);
-    if (x.rule) ap = autopilot.recordUndo(ap, x.rule, x.d);
+    ap = autopilot.undoRule(autopilot.forget(ap, x.ref, x.d), x);
   }
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes(); // repeatExpense's clock
   const next = normalizeMoney(state.money);
+  const sym = homeCur(next);
   const booked = [];
+  const book = (entry) => {
+    ap = autopilot.logAction(ap, { ...entry, d: today, k: 'money', ts: Date.now() }, today);
+    booked.push(ap.log[ap.log.length - 1]);
+  };
+  const recur = recurringDue(next, today);
+  materialiseRecurring(next, today);
+  for (const { rule, id, date } of recur) {
+    const income = rule.kind === 'income';
+    const row = (income ? next.income : next.expenses).find((x) => x.id === id);
+    if (!row) continue;
+    row.auto = { rule: 'rec:' + rule.id };
+    const name = rule.note || (income ? 'Income' : 'Monthly repeat');
+    book({ ref: id, rule: 'rec:' + rule.id, list: income ? 'income' : undefined, t: fmtIn(rule.amount, sym) + ' ' + name + (date === today ? '' : ', due ' + date) });
+  }
+  for (const s of next.subscriptions || []) {
+    const key = 'bill:' + s.id;
+    const r = (ap.r || {})[key];
+    ap = autopilot.syncDerived(ap, key, billOnAutopilot(next, s, today, r && r.undone), { label: fmtIn(s.amount, sym) + ' ' + s.name + ', marked paid' });
+  }
+  for (const b of billsDue(next, today)) {
+    const key = 'bill:' + b.sub.id;
+    const id = 'sub-' + b.sub.id + '-' + b.month;
+    if (!((ap.r || {})[key] || {}).on || next.expenses.some((e) => e.id === id)) continue;
+    const was = b.sub.paidFor || null;
+    b.sub.paidFor = b.month; // b.sub is next's own object
+    const acct = b.sub.accountId || ((next.accounts || []).find((a) => !a.archived && ['bank', 'card'].includes(a.kind)) || {}).id;
+    next.expenses.unshift({
+      id,
+      amount: Number(b.sub.amount),
+      category: b.sub.category || 'others',
+      note: b.sub.name,
+      date: b.month + '-' + String(b.day).padStart(2, '0'),
+      createdAt: Date.now(),
+      ...(acct ? { accountId: acct } : {}),
+      auto: { rule: key },
+    });
+    book({ ref: id, rule: key, bill: { sub: b.sub.id, was }, t: fmtIn(b.sub.amount, sym) + ' ' + b.sub.name + ', marked paid' });
+  }
   for (const [key, rule] of autopilot.activeRules(ap)) {
     if (!key.startsWith('expense:') || !autopilot.firesToday(rule, today, nowMin)) continue;
     const id = autopilot.autoId(key, today);
@@ -4229,9 +4277,7 @@ function runAutopilot(fetchedAt) {
       createdAt: Date.now(),
       auto: { rule: key },
     });
-    const entry = { d: today, k: 'money', ref: id, rule: key, ts: Date.now(), t: rule.m.label || rule.m.note };
-    ap = autopilot.logAction(ap, entry, today);
-    booked.push(entry);
+    book({ ref: id, rule: key, t: rule.m.label || rule.m.note });
   }
   if (booked.length) saveMoney(next, state.money);
   if (JSON.stringify(ap) !== JSON.stringify(autopilot.prune(before, today)) || booked.length) saveAutopilot(ap);
@@ -4248,14 +4294,17 @@ function runAutopilot(fetchedAt) {
    check-in is un-ticked if still ticked, and the day is remembered so nothing
    writes it again. A rule's second undo inside 14 days demotes it. */
 async function undoAutoAction(entry) {
-  let ap = autopilot.forget(autopilotState(), entry.ref, entry.d);
-  if (entry.rule) ap = autopilot.recordUndo(ap, entry.rule, entry.d);
-  saveAutopilot(ap);
+  saveAutopilot(autopilot.undoRule(autopilot.forget(autopilotState(), entry.ref, entry.d), entry));
   if (entry.k === 'money') {
     const next = normalizeMoney(state.money);
-    const n = next.expenses.length;
-    next.expenses = next.expenses.filter((e) => e.id !== entry.ref);
-    if (next.expenses.length !== n) saveMoney(next, state.money);
+    const list = entry.list === 'income' ? 'income' : 'expenses';
+    const n = next[list].length;
+    next[list] = next[list].filter((e) => e.id !== entry.ref);
+    // A bill the app marked paid goes back to due, so Home asks again.
+    const s = entry.bill && (next.subscriptions || []).find((x) => x.id === entry.bill.sub);
+    // An explicit null is an un-pay (applyDocDiff lets it through; paidFor is otherwise forward-only).
+    if (s && s.paidFor === String(entry.ref).slice(-7)) s.paidFor = entry.bill.was || null;
+    if (next[list].length !== n || s) saveMoney(next, state.money);
   } else if (entry.k === 'habit') {
     if (entry.d === accountTodayKey()) {
       if ((state.habits || []).some((x) => x.id === entry.ref && x.doneToday)) plainToggleHabit(entry.ref);
