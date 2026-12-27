@@ -19,12 +19,12 @@ const API_TARGET = process.env.API_PROXY_TARGET || 'http://localhost:8080';
    A literal is readable by any build anywhere, which is the whole requirement.
 
    GB_BUILD=<n> in the environment overrides it for a one-off build. */
-const BUILD = 136;
+const BUILD = 137;
 const buildNumber = () => Number(process.env.GB_BUILD) || BUILD;
 
 /* The public site, for what has to be an absolute URL: canonical, og:url,
    og:image, the sitemap. The same host the mobile build points VITE_API_BASE at
-   (Growth-Buddy-Mobile package.json) and keep-awake.yml pings — the backend
+   (Growth-Buddy-Mobile package.json) — the backend
    serves the SPA, so it is the site. GB_SITE_URL overrides for another deploy.
    The app itself never reads this: in a browser the site is location.origin, in
    the phone app it is the API base (native.js publicSiteUrl). */

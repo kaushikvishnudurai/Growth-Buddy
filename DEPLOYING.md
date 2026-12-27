@@ -179,7 +179,13 @@ vars only, the image is identical.
 ### Keeping it awake
 
 The free service sleeps after 15 minutes idle, and the schedulers only run while
-the container is up. An external pinger is the workaround:
+the container is up. `config/KeepAwake` handles it: every 10 minutes the app requests
+its own public URL (`RENDER_EXTERNAL_URL`, set by Render; unset elsewhere, so it does
+nothing locally), which counts as inbound traffic. It cannot wake an instance that is
+already asleep; the next visit does. A failed ping logs `[keep-awake]`.
+
+A GitHub Actions pinger was tried first and removed on 2026-12-27: its requests were
+answered with 429. For an outside pinger as well:
 
 - **Target `/actuator/health`**, not `/`. It is already public and unauthenticated,
   and Boot's health aggregate includes the datasource check — so a TiDB outage
@@ -316,8 +322,8 @@ log as `[client] …` lines (`POST /api/client-errors`).
 
 ### Uptime
 
-The keep-awake pinger on `/actuator/health` (above) is the only monitor. Point an
-UptimeRobot alert contact at it so a 503 emails someone instead of only waking the box.
+Nothing alerts today: `KeepAwake` only logs a failed self-ping. Point an UptimeRobot
+monitor at `/actuator/health` so a 503 emails someone.
 
 ### Rotating a secret
 
