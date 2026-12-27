@@ -19,6 +19,8 @@ RUN VITE_API_BASE="$VITE_API_BASE" npm run build
 
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /src
+# Maven Central rate-limits Render's shared IPs (429), so download from Google's copy of it.
+RUN mkdir -p /root/.m2 && echo '<settings><mirrors><mirror><id>google-central</id><mirrorOf>central</mirrorOf><url>https://maven-central.storage-download.googleapis.com/maven2/</url></mirror></mirrors></settings>' > /root/.m2/settings.xml
 # Same trick: this layer is cached until pom.xml itself changes.
 COPY backend/pom.xml .
 RUN mvn -q -B dependency:go-offline
