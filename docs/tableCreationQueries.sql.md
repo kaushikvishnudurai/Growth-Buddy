@@ -5,7 +5,7 @@
 | File | What it is |
 |---|---|
 | `tableCreationQueries.sql` | hand-written DDL, the schema of record. One guarded `CREATE TABLE IF NOT EXISTS` per table (count them with `grep -c '^CREATE TABLE'`; a number written here went stale), with old migrations left as comments — the one live `ALTER` is the idempotent `MODIFY COLUMN` widening `family_members.status`'s ENUM; column adds go to a `V<n>` file. **Runnable against a fresh database, against prod, and twice.** **In sync with the live DB as of v6** — the 11 tables ddl-auto had created but nobody had written down were captured from `SHOW CREATE TABLE` and appended, and 11 phantom tables that had no entity and existed nowhere were deleted. |
-| `backend/src/main/resources/db/migration/V<n>__what.sql` | every schema change from build 139 on. Flyway runs each once at boot, on prod too, before Hibernate, and records it in `flyway_schema_history` (databases from before Flyway are baselined at 0). Data clean-ups go here too. A failing one stops the boot. |
+| `backend/src/main/java/db/migration/V<n>__what.java` | every schema change from build 139 on. Flyway runs each once at boot, on prod too, before Hibernate, and records it in `flyway_schema_history` (databases from before Flyway are baselined at 0). Data clean-ups go here too. A failing one stops the boot. |
 | `migrations.sql` | closed: the hand-run `ALTER`s from before Flyway, up to build 138. Only for a database older than that. |
 
 `application.yml` sets `ddl-auto: ${SPRING_JPA_DDL_AUTO:update}`, so dev papers over any gap:
@@ -16,15 +16,17 @@ nothing and checks nothing. Flyway is the only thing that changes the live schem
 - **A new table** → its `CREATE TABLE IF NOT EXISTS` here. `SchemaCoverageTest` fails the build
   without it. That is how the 11-table gap opened up. **And** the same `CREATE` in a `V<n>` file, for prod.
 - **A new column on a table that already exists** → the `CREATE TABLE` here (for fresh installs)
-  **and** a guarded `ALTER` in a new **`V<n>__what.sql`** (for the live one; copy `V2`). A column that only ever lands
+  **and** a guarded `ALTER` in a new **`V<n>__what.java`** (for the live one; copy `V2`). A column that only ever lands
   in the `CREATE TABLE` reaches a fresh database and never prod, and the first query that selects it
   500s. This file alters nothing at all now — a bare `ALTER` aborts the load on whichever database
   already has the column, which is how two fresh loads stopped half-way, and `SchemaCoverageTest`
   fails the build on one.
 
-**Prod is TiDB**, which has no stored procedures, so a guard is `information_schema` + `PREPARE`. It has
-to be there: a new dev database has no tables when Flyway runs, and a fresh install already has the
-column. Never edit a file that has run (the checksum fails the boot); add the next number.
+**Prod is TiDB.** Migrations are Java so the guard is `Guard.hasTable` / `hasColumn` and the statement plain
+SQL. A guard has to be there: a new dev database has no tables when Flyway runs, and a fresh install already
+has the column. Not SQL `PREPARE` from a variable: TiDB ran that `ALTER` with a garbled table name. The
+`flyway-database-tidb` dependency is load-bearing (without it: `'CREATE TABLE ... SELECT' is not implemented`).
+MySQL passing proves little here: boot against a local tidb-server before shipping one. Never edit a file that has run (it will not run again); add the next number.
 Escape hatch: `SPRING_FLYWAY_ENABLED=false` boots without running any.
 
 The last section, "TABLES CAPTURED FROM THE LIVE DB", is verbatim `SHOW CREATE TABLE` output — no FK

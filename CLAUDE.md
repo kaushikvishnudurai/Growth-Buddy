@@ -102,15 +102,15 @@ fix the doc line if it was wrong. A doc you touch and don't update is worse than
   to `public/` and the mobile `res/raw/` (underscore is load-bearing; why: CODEMAP `chime.js`).
 - **New column on an existing `@Entity` → declare it in that table's `CREATE TABLE` in
   `tableCreationQueries.sql` AND add a guarded `ALTER` in a new Flyway file,
-  `backend/src/main/resources/db/migration/V<n>__what.sql` (copy V2).** Two files, two jobs:
+  `backend/src/main/java/db/migration/V<n>__what.java` (copy V2).** Two files, two jobs:
   the first builds a new database, the second runs once at boot and is the only thing that can change
   one that already exists. A new table needs both too. Never edit a V file that has run. **Prod is TiDB with `ddl-auto: none`** — it adds nothing and validates nothing — so a
   column that lands only in the `CREATE TABLE` reaches a fresh database and never the live one, and
   the first query naming it 500s. `SchemaCoverageTest` fails the build on an `ALTER` in the schema
   file, on an unguarded `CREATE`, and on a migration for a column no `CREATE TABLE` declares.
 - **Removing stored data (a column, a `ui_prefs` key) → a Flyway file**,
-  `backend/src/main/resources/db/migration/V<n>__what.sql`. It runs once at boot, on prod too, and a
-  failing one stops the boot. Guard it (`information_schema`): it runs before Hibernate, so a new dev
+  `backend/src/main/java/db/migration/V<n>__what.java`. It runs once at boot, on prod too, and a
+  failing one stops the boot. Guard it (`Guard.hasTable` / `hasColumn`; never SQL `PREPARE`, which TiDB garbled): it runs before Hibernate, so a new dev
   database has no tables yet. Never edit one that has run; add the next number.
 - New icon → add it to `scripts/icons.js`. New screen → `SCREENS` in `app.js` (+ `NAV_CATALOG` in
   `gb-kit.js` for a nav slot). New entity → add the table to `tableCreationQueries.sql` too;

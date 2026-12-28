@@ -198,7 +198,7 @@ class SchemaCoverageTest {
     /** Every Flyway file, joined. */
     private static String flywayFiles() throws IOException {
         StringBuilder out = new StringBuilder();
-        try (Stream<Path> files = Files.list(repoRoot().resolve("backend/src/main/resources/db/migration"))) {
+        try (Stream<Path> files = Files.list(repoRoot().resolve("backend/src/main/java/db/migration"))) {
             for (Path f : files.toList()) {
                 out.append('\n').append(Files.readString(f));
             }

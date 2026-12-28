@@ -49,18 +49,12 @@ spring:
       max-lifetime: 600000       # must be < MySQL wait_timeout
       leak-detection-threshold: 30000
 
-  # classpath:db/migration/V*.sql, each run once at boot and recorded in
+  # src/main/java/db/migration/V*.java, each run once at boot and recorded in
   # flyway_schema_history. Every database predates Flyway, so an existing one is
   # marked version 0 and V1 onwards still runs.
   flyway:
     baseline-on-migrate: true
     baseline-version: 0
-    # Its own plain connection, not Hikari's: TiDB answers one of Flyway's probes with
-    # error 1105, which Flyway ignores but Hikari takes for a dead connection and closes,
-    # and the boot died on "Unable to restore connection to its original state".
-    url: ${spring.datasource.url}
-    user: ${spring.datasource.username}
-    password: ${spring.datasource.password}
 
   jpa:
     hibernate:

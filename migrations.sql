@@ -17,7 +17,7 @@
 -- but this file stays portable).
 --
 -- CLOSED: this is the history up to build 138. A newer change goes in a versioned
--- file in backend/src/main/resources/db/migration, which Flyway runs once at boot.
+-- file in backend/src/main/java/db/migration, which Flyway runs once at boot.
 -- =====================================================================
 
 -- ---- The check: what is this database missing? ----------------------
