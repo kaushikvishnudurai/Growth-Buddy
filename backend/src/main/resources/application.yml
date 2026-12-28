@@ -49,6 +49,13 @@ spring:
       max-lifetime: 600000       # must be < MySQL wait_timeout
       leak-detection-threshold: 30000
 
+  # classpath:db/migration/V*.sql, each run once at boot and recorded in
+  # flyway_schema_history. Every database predates Flyway, so an existing one is
+  # marked version 0 and V1 onwards still runs.
+  flyway:
+    baseline-on-migrate: true
+    baseline-version: 0
+
   jpa:
     hibernate:
       # Dev uses 'update' so Hibernate can create tables on the fly. In prod set

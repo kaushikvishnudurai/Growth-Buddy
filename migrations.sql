@@ -16,6 +16,9 @@
 -- that stops the script, and MySQL has no ADD COLUMN IF NOT EXISTS (TiDB does,
 -- but this file stays portable). Adding a new column to an entity? Add it to
 -- the CREATE TABLE over there AND append a line here.
+--
+-- REMOVING something (a column, a ui_prefs key)? Not here: add a versioned file
+-- in backend/src/main/resources/db/migration, which Flyway runs once at boot.
 -- =====================================================================
 
 -- ---- The check: what is this database missing? ----------------------

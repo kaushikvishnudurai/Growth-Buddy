@@ -6,6 +6,7 @@
 |---|---|
 | `tableCreationQueries.sql` | hand-written DDL, the schema of record. One guarded `CREATE TABLE IF NOT EXISTS` per table (count them with `grep -c '^CREATE TABLE'`; a number written here went stale), with old migrations left as comments — the one live `ALTER` is the idempotent `MODIFY COLUMN` widening `family_members.status`'s ENUM; column adds go to `migrations.sql`. **Runnable against a fresh database, against prod, and twice.** **In sync with the live DB as of v6** — the 11 tables ddl-auto had created but nobody had written down were captured from `SHOW CREATE TABLE` and appended, and 11 phantom tables that had no entity and existed nowhere were deleted. |
 | `migrations.sql` | the `ALTER`s that bring an existing database (prod) up to the schema of record. The only thing that can change a live table: prod runs `ddl-auto: none`. |
+| `backend/src/main/resources/db/migration/V*.sql` | removals and data clean-ups, run once each at boot by Flyway (`flyway_schema_history` records them; existing databases are baselined at 0). V1 drops `ui_prefs.taskTemplates`. |
 
 `application.yml` sets `ddl-auto: ${SPRING_JPA_DDL_AUTO:update}`, so dev papers over any gap:
 Hibernate creates missing tables and columns on the fly. **`application-prod.yml` sets

@@ -107,6 +107,10 @@ fix the doc line if it was wrong. A doc you touch and don't update is worse than
   column that lands only in the `CREATE TABLE` reaches a fresh database and never the live one, and
   the first query naming it 500s. `SchemaCoverageTest` fails the build on an `ALTER` in the schema
   file, on an unguarded `CREATE`, and on a migration for a column no `CREATE TABLE` declares.
+- **Removing stored data (a column, a `ui_prefs` key) → a Flyway file**,
+  `backend/src/main/resources/db/migration/V<n>__what.sql`. It runs once at boot, on prod too, and a
+  failing one stops the boot. Guard it (`information_schema`): it runs before Hibernate, so a new dev
+  database has no tables yet. Never edit one that has run; add the next number.
 - New icon → add it to `scripts/icons.js`. New screen → `SCREENS` in `app.js` (+ `NAV_CATALOG` in
   `gb-kit.js` for a nav slot). New entity → add the table to `tableCreationQueries.sql` too;
   `ddl-auto: update` hides the omission in dev and breaks prod, and `SchemaCoverageTest` now

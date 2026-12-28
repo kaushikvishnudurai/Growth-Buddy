@@ -1003,7 +1003,7 @@ public class AuthService {
     /* Caps on the two merged JSON blobs. Unbounded, one account could grow its row
        toward TiDB's 6 MB entry limit, and every scheduler tick reads ui_prefs for
        every user, and the blob rides along on every /me and session cache. Real
-       blobs are well under 1 KB (task templates included); the caps are far above. */
+       blobs are well under 1 KB; the caps are far above. */
     static final int MAX_UI_PREF_KEYS = 200;
     static final int MAX_FEATURE_KEYS = 50;
     static final int MAX_PREFS_BYTES = 64 * 1024;
