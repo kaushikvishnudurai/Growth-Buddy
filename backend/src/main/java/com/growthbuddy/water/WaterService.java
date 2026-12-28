@@ -49,6 +49,10 @@ public class WaterService {
 
     @Transactional
     public WaterSummaryResponse addEntry(UUID userId, AddWaterEntryRequest req) {
+        return summary(userId, save(userId, req).getLogDate());
+    }
+
+    private WaterEntry save(UUID userId, AddWaterEntryRequest req) {
         if (req == null || req.amountMl() == null) {
             throw ApiException.badRequest("amountMl is required");
         }
@@ -71,8 +75,7 @@ public class WaterService {
         }
         e.setLoggedAt(ts);
         e.setLogDate(day);
-        WaterEntry saved = entries.save(e);
-        return summary(userId, saved.getLogDate());
+        return entries.save(e);
     }
 
     @Transactional
@@ -169,7 +172,7 @@ public class WaterService {
 
     /** Quick add from WhatsApp (QuickAddApplier). */
     @Transactional
-    public void addMl(UUID userId, int ml) {
-        addEntry(userId, new AddWaterEntryRequest(ml, null, null, DrinkType.water));
+    public UUID addMl(UUID userId, int ml) {
+        return save(userId, new AddWaterEntryRequest(ml, null, null, DrinkType.water)).getId();
     }
 }

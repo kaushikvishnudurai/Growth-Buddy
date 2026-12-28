@@ -18,6 +18,7 @@ import {
   upcomingAlarms,
   ringRef,
   usualDrinkHours,
+  waterEase,
   isQuietAt,
   notificationActionTypes,
   habitTickable,
@@ -778,4 +779,20 @@ console.log('push.test.mjs: alarm-style ring only on loud reminders');
   assert.ok(!plain.includes(RING_CHANNEL), 'the ring channel is never built by the plugin');
   globalThis.window = saved;
 }
+/* Ignored water nudges back off, and a logged glass brings them straight back. */
+{
+  const ago = (n) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - n, 20).toISOString();
+  assert.equal(waterEase([ago(9), ago(1)], {}, NOW), 1);
+  assert.equal(waterEase([ago(3)], {}, NOW), 1, 'two full days without a glass is nothing');
+  assert.equal(waterEase([ago(4)], {}, NOW), 2);
+  assert.equal(waterEase([ago(7)], {}, NOW), 0);
+  assert.equal(waterEase([], {}, NOW), 0, 'nothing in two weeks');
+  assert.equal(waterEase([], { keep: true }, NOW), 1);
+  const today = [NOW.getFullYear(), NOW.getMonth() + 1, NOW.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  assert.equal(waterEase([], { onSince: today }, NOW), 1, 'just switched on: full rhythm');
+  const water = { on: true, everyMins: 120, from: '09:00', to: '21:00' };
+  assert.equal(upcomingWaterAlarms({ ...water, ease: 0 }, NOW, 1).length, 0);
+  assert.deepEqual(upcomingWaterAlarms({ ...water, ease: 2 }, NOW, 1).map((n) => n.at.getHours()), [13, 17, 21]);
+}
+
 console.log('push.test.mjs: a ringing card goes on the ring channel');

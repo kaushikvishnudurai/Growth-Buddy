@@ -388,6 +388,7 @@ public class ReminderDeliveryScheduler {
             row.setOccurrenceDate(day);
             row.setChannel("none");
             row.setStatus("sending");
+            row.setLateSeconds(lateSeconds(user, rem, day, tick, logId, Instant.now()));
             try {
                 dispatchLog.saveAndFlush(row);
             } catch (DataIntegrityViolationException ex) {
@@ -618,6 +619,24 @@ public class ReminderDeliveryScheduler {
             }
         }
         return new Outcome(channels.length() > 0 ? channels.toString() : "none", sent, error);
+    }
+
+    /**
+     * How long after its ring moment an occurrence was picked up. The moment is
+     * whichever one {@code tick} matched: the lead, or on time once the lead's
+     * window has gone (see dueDay).
+     */
+    static Integer lateSeconds(User user, CalendarReminder rem, LocalDate day, Instant tick, UUID logId, Instant now) {
+        int lead1 = ReminderPrefs.leadFor(rem, user.getUiPrefs());
+        Integer lead = logId.equals(rem.getId()) ? Integer.valueOf(lead1) : ReminderPrefs.secondLeadFor(rem, lead1);
+        ZoneId zone = UserZone.of(user.getTimezone());
+        for (int minutes : new int[] {lead == null ? 0 : lead, 0}) {
+            Instant at = ringAt(day, rem.getTime(), zone, Duration.ofMinutes(minutes));
+            if (inWindow(at, tick)) {
+                return (int) Math.max(0, Duration.between(at, now).getSeconds());
+            }
+        }
+        return null;
     }
 
     private static String truncate(String input, int max) {

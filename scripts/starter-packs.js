@@ -91,6 +91,17 @@ export const PACKS = [
   },
 ];
 
+/* What a new account starts without: the parts Quick add never writes to, unless a
+   picked goal needs them. Everything Quick add logs stays on, or its first sentence
+   would be answered "Money is off". Returns the keys to switch off. A link into one
+   of them, or its row in Settings, Layout, turns it on (app.js wakeFeature). */
+const NEEDS = { family: ['family'], focus: ['focus'], health: ['fit', 'sleep'] };
+export function startsOff(packIds, native) {
+  return ['circle', 'family', 'focus', 'health'].filter(
+    (k) => !(k === 'health' && native) && !(NEEDS[k] || []).some((p) => packIds.includes(p))
+  );
+}
+
 /* Which feature a kind of item writes into: switched off, it is not offered. */
 const KIND_FEATURE = { habit: 'habits', reminder: 'calendar', goal: 'goals', budget: 'money', water: 'water', family: 'family' };
 

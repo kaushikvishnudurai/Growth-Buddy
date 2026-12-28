@@ -245,6 +245,28 @@ export function stepsTarget(name) {
 }
 
 /**
+ * A step target from the user's own week: `days` is the phone's count for each of
+ * the last 7 finished days (null = none). The median, to the nearest 500, when at
+ * least 5 days have a count and it is 15% or more away from `current`, up or down:
+ * a goal missed every day teaches nothing, and so does one always passed. Null otherwise.
+ */
+export function suggestStepsGoal(days, current) {
+  const got = (days || []).filter((v) => v > 0).sort((a, b) => a - b);
+  if (got.length < 5 || !(current > 0)) return null;
+  const mid = Math.floor(got.length / 2);
+  const usual = got.length % 2 ? got[mid] : (got[mid - 1] + got[mid]) / 2;
+  const target = Math.max(1000, Math.round(usual / 500) * 500);
+  if (Math.abs(target - current) / current < 0.15) return null;
+  return { usual: Math.round(usual / 100) * 100, target, current };
+}
+
+/** The habit's name with its step count swapped: "Walk 8k steps" -> "Walk 6,500 steps".
+    A name with no count is left alone. */
+export function renameSteps(name, target) {
+  return stepsTarget(name) == null ? name : String(name).replace(/\d[\d,]*(?:\.\d+)?\s*(?:k\b)?/i, target.toLocaleString('en') + ' ').replace(/ {2,}/g, ' ').trim();
+}
+
+/**
  * A habit the focus timer can tick: its name says focus / deep work / pomodoro.
  * The minutes it needs come from the name ("Deep work 2h" 120, "Focus 45 min"
  * 45), else one 25-minute session. Null when it isn't a focus habit.

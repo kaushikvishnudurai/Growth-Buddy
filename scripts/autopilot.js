@@ -10,6 +10,7 @@
      log  [{d, k, ref, rule?, t}]  "Done for you": every automatic write of
           the last 14 days (k 'money' | 'habit'), its id and a plain line.
      no   ['ref|day']  days the user undid: never written again.
+     seen {d, n}  the evening card's "Looks right": n lines on day d were checked.
    A rule writes a number only when that number was the same five times; a
    changed amount starts the count again. Checked by
    `node scripts/autopilot.test.mjs`.
@@ -26,7 +27,7 @@ const recent = (day, today) => today && dayNum(today) - dayNum(day) < WINDOW_DAY
 
 function copy(ap) {
   const a = ap || {};
-  return { r: { ...(a.r || {}) }, log: (a.log || []).slice(), no: (a.no || []).slice() };
+  return { r: { ...(a.r || {}) }, log: (a.log || []).slice(), no: (a.no || []).slice(), ...(a.seen ? { seen: a.seen } : {}) };
 }
 
 /** Drop log lines, undo days and "no" days older than the window. */
@@ -155,6 +156,21 @@ export function forget(ap, ref, day) {
 /** The user undid this ref on this day. */
 export function blocked(ap, ref, day) {
   return ((ap && ap.no) || []).includes(ref + '|' + day);
+}
+
+/** Today's automatic lines the user has not looked over yet: all of today's, or []
+    once "Looks right" covered that many. One added after that brings them back. */
+export function toReview(ap, today) {
+  const lines = ((ap && ap.log) || []).filter((x) => x.d === today);
+  const seen = ap && ap.seen && ap.seen.d === today ? ap.seen.n : 0;
+  return lines.length > seen ? lines : [];
+}
+
+/** "Looks right" on the evening card. */
+export function markReviewed(ap, today) {
+  const a = copy(ap);
+  a.seen = { d: today, n: a.log.filter((x) => x.d === today).length };
+  return a;
 }
 
 /** Money lines whose row is gone (deleted anywhere, any device): each is an undo.

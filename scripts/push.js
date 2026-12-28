@@ -368,16 +368,33 @@ export function usualDrinkHours(times) {
 }
 
 /**
+ * How far to ease the water nudge off when it is being ignored: 1 (as set), 2
+ * (half as often) once nothing was logged for 3 full days, 0 (stopped) after 6.
+ * Counted from the last drink logged, or from the day the nudge was switched on
+ * (`p.onSince`), so it starts over the moment a glass is logged. Read off the
+ * water log itself, so there is no counter to keep. `p.keep`: never ease.
+ */
+export function waterEase(times, p, now) {
+  if (!p || p.keep) return 1;
+  const midnight = (t) => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const stamps = (times || []).map((t) => new Date(t)).concat(p.onSince ? [new Date(p.onSince + 'T00:00')] : []);
+  const last = Math.max(...stamps.map((t) => t.getTime()).filter(Number.isFinite), 0);
+  const idle = last ? Math.round((midnight(now) - midnight(new Date(last))) / 864e5) - 1 : Infinity;
+  return idle >= 6 ? 0 : idle >= 3 ? 2 : 1;
+}
+
+/**
  * The water nudge: a fixed drumbeat between two local times, every day. Not a
  * calendar entry — there is nothing to anchor, repeat or skip, which is why it
  * doesn't go through `recurrence.js`.
  */
 export function upcomingWaterAlarms(prefs, now, days = WATER_HORIZON_DAYS) {
   const p = Object.assign({}, WATER_DEFAULTS, prefs || {});
-  if (!p.on) return [];
+  // `ease` (waterEase) is not a stored pref either; app.js adds it per sync.
+  if (!p.on || p.ease === 0) return [];
   // A 5-minute drumbeat is a fault, not a preference, and it would fill the
   // whole queue in an afternoon.
-  const every = Math.max(30, Number(p.everyMins) || WATER_DEFAULTS.everyMins);
+  const every = Math.max(30, Number(p.everyMins) || WATER_DEFAULTS.everyMins) * (p.ease || 1);
   const from = minuteOfDay(p.from, 9 * 60);
   const to = minuteOfDay(p.to, 21 * 60);
   // An inverted or empty window means "no waking hours" — silence beats

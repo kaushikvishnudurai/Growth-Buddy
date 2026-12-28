@@ -64,6 +64,37 @@ class QuickAddApplierTest {
     }
 
     @Test
+    void undoTakesBackTheLastMessageOnceAndOnlyTheLast() {
+        UUID glass = UUID.randomUUID();
+        UUID task = UUID.randomUUID();
+        when(water.addMl(U, 500)).thenReturn(glass);
+        when(tasks.createTitled(U, "Pay rent")).thenReturn(task);
+        applier.apply(U, Map.of(), List.of(Intent.of("water").amountMl(500), Intent.of("task").title("Pay rent")), TODAY);
+        assertTrue(applier.canUndo(U));
+        var lines = applier.undoLast(U, java.time.Instant.now());
+        assertEquals(List.of("Removed - Task added: Pay rent", "Removed - Water: 500 ml"), lines);
+        verify(water).deleteEntry(U, glass);
+        verify(tasks).delete(U, task);
+        assertTrue(applier.undoLast(U, java.time.Instant.now()).isEmpty(), "a second UNDO removes nothing more");
+    }
+
+    @Test
+    void aMessageWithNothingToUndoNeverLeavesTheOneBeforeItOnOffer() {
+        when(water.addMl(U, 500)).thenReturn(UUID.randomUUID());
+        applier.apply(U, Map.of(), List.of(Intent.of("water").amountMl(500)), TODAY);
+        applier.apply(U, Map.of(), List.of(Intent.of("mood").mood("good")), TODAY);
+        assertTrue(applier.undoLast(U, java.time.Instant.now()).isEmpty());
+        verify(water, never()).deleteEntry(any(), any());
+    }
+
+    @Test
+    void undoLapsesAfterHalfAnHour() {
+        when(water.addMl(U, 500)).thenReturn(UUID.randomUUID());
+        applier.apply(U, Map.of(), List.of(Intent.of("water").amountMl(500)), TODAY);
+        assertTrue(applier.undoLast(U, java.time.Instant.now().plusSeconds(31 * 60)).isEmpty());
+    }
+
+    @Test
     void ledgerWritesMatchTheAppsShape() {
         var exp = applier.ledgerWrite(Intent.of("expense").amount(200).note("lunch"), TODAY, "cash-1").path("upserts").get(0);
         assertEquals("expense", exp.path("kind").asText());

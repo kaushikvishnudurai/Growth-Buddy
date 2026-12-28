@@ -1,23 +1,22 @@
 /* =====================================================================
    Growth Buddy — the first-run tour
    A new account's walk through reminders before first-run setup: what the app
-   is, a first reminder made for real, repeats, Done and Snooze on the card,
+   is, one real sentence sorted and saved, repeats, Done and Snooze on the card,
    then the permissions with the reason for each, asked only here and only on a
    tap. Lazy (app.js openTour), so it never joins the boot chunk. app.js hands
    in what it owns (adding a reminder, the push flow, prefs) and records
    `tourDone` when it closes, by any way out. Back steps through it again;
-   the reminder made on step 2 is not made twice.
+   the sentence saved on step 2 is not saved twice.
    ===================================================================== */
 
-import { h, Icon, refreshIcons, openOverlay, segmented } from './gb-kit.js';
-import { addDays } from './dates.js';
+import { h, Icon, refreshIcons, openOverlay } from './gb-kit.js';
 import { canRingLikeAlarm, fullScreenStatus, openFullScreenSettings } from './native.js';
 import { firstSlot } from './app-logic.js';
 import { pushSupported, pushSubscribed } from './push.js';
 
 /**
- * Open the tour. `ctx`: { todayKey, nowHHMM (the account's clock),
- * addReminder(key, text, time) -> created|null, enablePushFlow(msg) -> bool,
+ * Open the tour. `ctx`: { nowHHMM (the account's clock),
+ * readSentence(text) -> [{it, d}], saveSentence(rows) -> {n, line}, enablePushFlow(msg) -> bool,
  * saveUiPrefs, snoozeMinutes(), minutesLabel(m), ringRow() (the Settings
  * switch, ring-row.js), ringOn() (that switch's state), onClose() }.
  */
@@ -28,9 +27,9 @@ export function openTour(ctx) {
     onClose: ctx.onClose,
   });
 
-  const steps = [welcomeStep, reminderStep, repeatStep, snoozeStep, alertsStep, doneStep];
+  const steps = [welcomeStep, sayStep, repeatStep, snoozeStep, alertsStep, doneStep];
   let at = 0;
-  let added = null; // the first reminder's text, once made: Back must not make it again
+  let added = null; // {line, rows} once the sentence is saved: Back must not save it again
   const stepLabel = h('div', { class: 'gb-setup-count' });
   const dots = h('div', { class: 'gb-setup-dots', 'aria-hidden': 'true' }, ...steps.map(() => h('span', { class: 'gb-setup-dot' })));
   const titleEl = h('div', { class: 'gb-modal-title', tabindex: '-1' });
@@ -102,8 +101,8 @@ export function openTour(ctx) {
         h(
           'ul',
           { class: 'gb-tour-points' },
+          point('pencil', 'Type or say one line; it logs money, water, habits and reminders.'),
           point('bell', 'Reminders that ring on time, even with the app closed.'),
-          point('repeat', 'Repeats for anything regular, from daily to once a year.'),
           point('list-checks', 'Habits, tasks and goals, all on Home.')
         )
       ),
@@ -112,57 +111,84 @@ export function openTour(ctx) {
     };
   }
 
-  function reminderStep() {
-    const today = ctx.todayKey();
-    const text = h('input', { id: 'gb-tour-text', class: 'gb-input', type: 'text', maxlength: '255', placeholder: 'Call Mum' });
-    const slot = firstSlot(ctx.nowHHMM());
-    const time = h('input', { id: 'gb-tour-time', class: 'gb-input', type: 'time', value: slot.time });
-    const tomorrow = addDays(today, 1);
-    let day = slot.tomorrow ? tomorrow : today;
-    const dayPick = segmented(
-      [
-        { value: today, label: 'Today' },
-        { value: tomorrow, label: 'Tomorrow' },
-      ],
-      day,
-      (v) => (day = v)
-    );
+  /* The payoff, first: one sentence, read back line by line, then saved for real
+     through Quick add's own path (app.js readSentence / saveSentence). Two taps on
+     the same button: read it, then save it. Editing the text starts over. */
+  function sayStep() {
     if (added) {
       return {
-        title: 'Your first reminder',
-        sub: 'Added. You will find it on Home and in Calendar.',
-        body: h('ul', { class: 'gb-tour-points' }, point('check', added)),
+        title: 'That is the whole idea',
+        sub: added.line,
+        body: h('ul', { class: 'gb-tour-points' }, ...added.rows.map((x) => point('check', x.d.label + ': ' + x.d.detail))),
         primary: 'Next',
       };
     }
+    const slot = firstSlot(ctx.nowHHMM());
+    const example = 'Spent 120 on lunch, drank 2 glasses of water, remind me ' + (slot.tomorrow ? 'tomorrow ' : '') + 'at ' + slot.time + ' to call Mum';
+    const text = h('textarea', { id: 'gb-tour-text', class: 'gb-input', rows: '3', maxlength: '400', placeholder: example });
+    const list = h('ul', { class: 'gb-tour-points', 'aria-live': 'polite' });
     const err = h('div', { class: 'gb-field-error', role: 'alert' });
-    text.oninput = () => (err.textContent = '');
+    let rows = null;
+    const reset = () => {
+      rows = null;
+      err.textContent = '';
+      list.replaceChildren();
+      primaryBtn.textContent = 'Read it';
+    };
+    text.oninput = reset;
     return {
-      title: 'Your first reminder',
-      sub: 'Type what to remember and when. It is a real one: you will find it on Home and in Calendar.',
+      title: 'Say your day in one line',
+      sub: 'Growth Buddy sorts it into the right places. Nothing is saved until you have seen it.',
       body: h(
         'div',
         { class: 'gb-form' },
-        h('label', { class: 'gb-field-label', for: 'gb-tour-text' }, 'Remind me to'),
+        h('label', { class: 'gb-field-label', for: 'gb-tour-text' }, 'What happened, and what is next?'),
         text,
-        h('div', { class: 'gb-field-label' }, 'Day'),
-        dayPick.node,
-        h('label', { class: 'gb-field-label', for: 'gb-tour-time' }, 'At'),
-        time,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'gb-btn gb-btn--ghost gb-btn--compact',
+            onclick: () => {
+              text.value = example;
+              reset();
+              text.focus();
+            },
+          },
+          'Use the example'
+        ),
+        list,
         err
       ),
-      primary: 'Add reminder',
+      primary: 'Read it',
       onPrimary: async () => {
         err.textContent = '';
-        if (!text.value.trim()) {
-          err.textContent = 'Type what to remind you about, or skip this step.';
-          text.focus();
-          return false;
+        try {
+          if (rows) {
+            const done = await ctx.saveSentence(rows);
+            if (!done.n) throw new Error('nothing saved');
+            added = { line: done.line, rows };
+            show(); // the same step, now showing what landed
+            return false;
+          }
+          if (!text.value.trim()) {
+            err.textContent = 'Type a line, use the example, or skip this step.';
+            text.focus();
+            return false;
+          }
+          const read = await ctx.readSentence(text.value.trim());
+          if (!read.length) {
+            err.textContent = 'Could not read that. Try short phrases with commas between them.';
+            return false;
+          }
+          rows = read;
+          list.replaceChildren(...rows.map((x) => point(x.d.icon, x.d.label + ': ' + x.d.detail)));
+          primaryBtn.textContent = rows.length === 1 ? 'Save it' : 'Save all ' + rows.length;
+          refreshIcons();
+        } catch (_) {
+          err.textContent = rows ? 'Could not save that. Try again, or skip this step.' : 'Could not read that just now. Try again, or skip this step.';
         }
-        // addReminder says what went wrong (a time already past) in its own toast.
-        const ok = !!(await ctx.addReminder(day, text.value.trim(), time.value || null));
-        if (ok) added = text.value.trim();
-        return ok;
+        return false;
       },
       skip: 'Skip this step',
     };

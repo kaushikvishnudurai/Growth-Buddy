@@ -107,6 +107,7 @@ FROM (
   UNION ALL SELECT 'habits'                 AS table_name, 'health_target'
   UNION ALL SELECT 'push_subscriptions'     AS table_name, 'endpoint_hash'
   UNION ALL SELECT 'habit_checkins'         AS table_name, 'auto_logged'
+  UNION ALL SELECT 'reminder_dispatch_log'  AS table_name, 'late_seconds'
 ) AS t
 LEFT JOIN information_schema.COLUMNS c
        ON c.table_schema = DATABASE()
@@ -816,3 +817,20 @@ PREPARE gb_stmt FROM @gb_ix; EXECUTE gb_stmt; DEALLOCATE PREPARE gb_stmt;
 -- the history panel marks it and Settings' "Done for you" lists it. NULL: a hand
 -- tick, or a row from before.
 ALTER TABLE habit_checkins ADD COLUMN auto_logged BOOLEAN NULL;
+
+-- How late the server took a reminder occurrence to send (ReminderPunctuality). NULL: a snooze, or from before.
+ALTER TABLE reminder_dispatch_log ADD COLUMN late_seconds INT NULL;
+
+-- A note to whoever runs the app (POST /api/feedback, user/FeedbackController), read in
+-- Settings, Account, Operator. Plain JDBC, no entity, so DataSeeder creates it on boot too.
+CREATE TABLE IF NOT EXISTS `feedback` (
+  `id` char(36) NOT NULL,
+  `user_id` char(36) NOT NULL,
+  `screen` varchar(40) DEFAULT NULL,
+  `build` varchar(12) DEFAULT NULL,
+  `body` varchar(1000) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_feedback_user` (`user_id`),
+  KEY `ix_feedback_time` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

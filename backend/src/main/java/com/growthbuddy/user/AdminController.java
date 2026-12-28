@@ -32,7 +32,10 @@ public class AdminController {
     private final UserRepository users;
     private final FeatureLocks locks;
 
-    public AdminController(UserRepository users, FeatureLocks locks) {
+    private final OperatorStats stats;
+
+    public AdminController(UserRepository users, FeatureLocks locks, OperatorStats stats) {
+        this.stats = stats;
         this.users = users;
         this.locks = locks;
     }
@@ -54,6 +57,13 @@ public class AdminController {
             return org.springframework.http.ResponseEntity.noContent().build();
         }
         return org.springframework.http.ResponseEntity.ok(views());
+    }
+
+    /** Signups, who stayed, reminder punctuality, latest feedback. The Operator box asks only after the list above answered. */
+    @GetMapping("/stats")
+    public OperatorStats.Stats stats() {
+        requireAdmin();
+        return stats.read(java.time.Instant.now());
     }
 
     private List<LockView> views() {

@@ -9,6 +9,7 @@
 import { habitDue, sortTasksForHome, taskRank, localDayKey } from './home-order.js';
 import { budgetStatus, normalizeMoney } from './money-core.js';
 import { sleepToConfirm } from './nudges.js';
+import { toReview } from './autopilot.js';
 
 /* `can(kind)` says whether the screen has a handler for that kind; a kind it
    can't act on is skipped, so the card never shows a dead button. `skipKinds`
@@ -22,6 +23,8 @@ export function pickOneThing({
   money,
   phoneNight,
   waterUsualHours,
+  autopilot,
+  stepsGoal,
   now = new Date(),
   features,
   can: canAct = () => true,
@@ -85,6 +88,19 @@ export function pickOneThing({
       arg: u,
     };
 
+  // The evening look-over (autopilot.js): what the app wrote by itself today, in
+  // full, once. Nothing written means no card.
+  const wrote = can('review') && hour >= 20 ? toReview(autopilot, today) : [];
+  if (wrote.length)
+    return {
+      kind: 'review',
+      title: wrote.length === 1 ? 'One thing was logged for you today' : wrote.length + ' things were logged for you today',
+      why: wrote.map((x) => x.t).join('; '),
+      label: 'Looks right',
+      arg: null,
+      alt: 'Change',
+    };
+
   // Only someone who drinks to a pattern (usualDrinkHours, push.js) or has logged
   // today gets nudged: a new user who never logs water was told at 20:40 on day one.
   const logsWater =
@@ -112,6 +128,17 @@ export function pickOneThing({
       why: 'Mood not logged yet',
       label: 'Log mood',
       arg: null,
+    };
+
+  // A step target from the user's own week (nudges.js suggestStepsGoal).
+  if (on('habits') && can('stepsGoal') && stepsGoal)
+    return {
+      kind: 'stepsGoal',
+      title: 'Aim for ' + stepsGoal.target.toLocaleString() + ' steps a day?',
+      why: 'Your usual day this week was about ' + stepsGoal.usual.toLocaleString() + '. Your goal is ' + stepsGoal.current.toLocaleString(),
+      label: 'Use it',
+      arg: stepsGoal,
+      alt: 'Keep ' + stepsGoal.current.toLocaleString(),
     };
 
   if (on('money') && can('budget') && money) {

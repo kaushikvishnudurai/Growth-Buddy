@@ -83,6 +83,9 @@ public class WhatsAppWebhookController {
             Pattern.compile("^\\s*snooze(?:\\s+(\\d{1,3})\\s*(?:m|min|mins|minutes?)?)?\\s*[.!]?\\s*$",
                     Pattern.CASE_INSENSITIVE);
 
+    /** "undo" on its own, so "undo the washing" is still a task. */
+    static final Pattern UNDO_REPLY = Pattern.compile("^\\s*undo\\s*[.!]?\\s*$", Pattern.CASE_INSENSITIVE);
+
     public WhatsAppWebhookController(
             @Value("${growthbuddy.whatsapp.meta.app-secret:}") String appSecret,
             @Value("${growthbuddy.whatsapp.meta.webhook-verify-token:}") String verifyToken,
@@ -144,7 +147,7 @@ public class WhatsAppWebhookController {
                             snoozeButton(from, payload.substring("snooze:".length()));
                         } else if (payload != null) {
                             handle(from, payload);
-                        } else if (!snoozeReply(from, textBody(msg))) {
+                        } else if (!snoozeReply(from, textBody(msg)) && !undoReply(from, textBody(msg))) {
                             quickAdd(from, textBody(msg));
                         }
                     } catch (Exception ex) {
@@ -235,6 +238,20 @@ public class WhatsAppWebhookController {
         return true;
     }
 
+    /** UNDO takes back what the last message saved. False when the text isn't that. */
+    private boolean undoReply(String from, String text) {
+        if (text == null || !UNDO_REPLY.matcher(text).matches()) {
+            return false;
+        }
+        for (User user : senders(from)) {
+            List<String> lines = applier.undoLast(user.getId(), Instant.now());
+            say(user, lines.isEmpty()
+                    ? "Nothing to undo from the last 30 minutes. You can remove it in the app."
+                    : String.join("\n", lines));
+        }
+        return true;
+    }
+
     /**
      * Free text from a verified number, through Quick add, saved for that account.
      * The AI call is charged to the user's own hourly budget ({@link CurrentUser}
@@ -251,9 +268,11 @@ public class WhatsAppWebhookController {
             LocalDate today = LocalDate.now(zone);
             CurrentUser.set(user.getId());
             List<String> lines;
+            boolean undoable;
             try {
                 var parsed = quickAdd.parse(clean, applier.habitNames(user.getId()), today, LocalTime.now(zone));
                 lines = applier.apply(user.getId(), FeatureLocks.effective(user), parsed.intents(), today);
+                undoable = applier.canUndo(user.getId());
             } catch (ApiException ex) {
                 say(user, ex.getMessage());
                 continue;
@@ -263,7 +282,7 @@ public class WhatsAppWebhookController {
             say(user, lines.isEmpty()
                     ? "I couldn't find anything to log there. Try: \"spent 200 on lunch, slept 7h, 2 glasses of water,"
                             + " remind me at 6 to call mom\"."
-                    : String.join("\n", lines));
+                    : String.join("\n", lines) + (undoable ? "\nReply UNDO to take it back." : ""));
         }
     }
 

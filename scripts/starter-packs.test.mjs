@@ -89,4 +89,10 @@ assert.ok(!planStarter(['water'], { ...base, waterGoalMl: 3000 }).some((r) => r.
 assert.deepEqual(planStarter(['family'], base).map((r) => r.kind), ['family']);
 assert.deepEqual(planStarter(['family'], { ...base, features: { family: false } }), []);
 
+// A new account starts without what Quick add never writes to, unless a goal needs it.
+const { startsOff } = await import('./starter-packs.js');
+assert.deepEqual(startsOff([], false), ['circle', 'family', 'focus', 'health']);
+assert.deepEqual(startsOff(['family', 'focus', 'sleep'], false), ['circle']);
+assert.deepEqual(startsOff([], true), ['circle', 'family', 'focus'], 'the phone has readings to show');
+
 console.log('starter-packs: ok');

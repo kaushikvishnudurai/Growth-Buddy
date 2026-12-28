@@ -58,6 +58,7 @@ export function freshUserState(empty) {
     toasts: [],
     insightHistory: null,
     waterUsualHours: null,
+    waterEase: 1,
     foodWeek: null,
     waterWeek: null,
     dietCheck: null,

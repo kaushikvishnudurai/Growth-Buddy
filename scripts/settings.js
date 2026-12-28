@@ -123,6 +123,7 @@ let SKIN_KEYS,
   autopilotState,
   undoAutoAction,
   turnOffAutopilotRule,
+  openFeedback,
   render;
 function bind(ctx) {
   ({
@@ -189,6 +190,7 @@ function bind(ctx) {
     autopilotState,
     undoAutoAction,
     turnOffAutopilotRule,
+    openFeedback,
     render,
   } = ctx);
 }
@@ -221,8 +223,8 @@ function doneForYouBody() {
         )
       );
     box.replaceChildren(
-      rules.length
-        ? h(
+      ...(rules.length
+        ? [h(
             'ul',
             { class: 'gb-auto-list', 'aria-label': 'On autopilot' },
             ...rules.map(([key, r]) =>
@@ -232,8 +234,8 @@ function doneForYouBody() {
                 () => turnOffAutopilotRule(key)
               )
             )
-          )
-        : null,
+          )]
+        : []),
       log.length
         ? h(
             'ul',
@@ -1147,9 +1149,50 @@ function operatorSection() {
     );
   };
 
+  /* Who is staying, and whether reminders go out on time (OperatorStats): counts
+     from rows the server already keeps, for operators only. */
+  const stats = h('div', { class: 'gb-operator-stats' });
+  const share = (s) => (s.of ? s.n + ' of ' + s.of + ' (' + Math.round((s.n / s.of) * 100) + '%)' : 'Too early');
+  function loadStats() {
+    api('/api/admin/stats')
+      .then((s) => {
+        const line = (label, value) =>
+          h('div', { class: 'gb-account-row' }, h('div', { class: 'gb-field-label' }, label), h('div', { class: 'gb-account-value' }, value));
+        const r = s.reminders;
+        const sent = r.onTime + r.late + r.missed;
+        stats.replaceChildren(
+          line('Accounts', s.accounts + ', ' + s.newThisWeek + ' new this week'),
+          line('Active this week', String(s.activeThisWeek)),
+          line('Logged on day one', share(s.firstDay)),
+          line('Back after 1 day', share(s.day1)),
+          line('Back after 7 days', share(s.day7)),
+          line('Back after 30 days', share(s.day30)),
+          line('Reminders on time, ' + r.days + ' days', share({ n: r.onTime, of: sent })),
+          ...(sent ? [line('Late / never sent', r.late + ' / ' + r.missed)] : []),
+          h('label', { class: 'gb-field-label gb-field-label--sub' }, 'Feedback'),
+          ...(s.feedback.length
+            ? s.feedback.map((f) =>
+                h(
+                  'div',
+                  { class: 'gb-sec-row' },
+                  h(
+                    'div',
+                    { class: 'gb-sec-row-main' },
+                    h('div', { class: 'gb-sec-row-device' }, f.text),
+                    h('div', { class: 'gb-sec-row-meta' }, [f.email, relativeTime(f.at), f.screen, f.build && 'build ' + f.build].filter(Boolean).join(' \u00b7 '))
+                  )
+                )
+              )
+            : [h('div', { class: 'gb-empty-sm' }, 'None yet.')])
+        );
+      })
+      .catch((err) => toastError(err, 'Could not load the numbers.'));
+  }
+
   function paint(list) {
     wrap.replaceChildren(
       h('h3', { class: 'gb-settings-sec-label' }, 'Operator'),
+      stats,
       h(
         'div',
         { class: 'gb-field-hint' },
@@ -1163,7 +1206,11 @@ function operatorSection() {
 
   // 204 (null) for everyone but an operator: the section stays an empty box.
   api('/api/admin/feature-locks')
-    .then((list) => list && paint(list))
+    .then((list) => {
+      if (!list) return;
+      paint(list);
+      loadStats();
+    })
     .catch(() => {});
   return wrap;
 }
@@ -2545,6 +2592,42 @@ function openProfileSettings(initialTab) {
       'Queued on this device, so they arrive with the app closed. Nothing is sent outside these hours.'
     )
   );
+  /* What the app did about ignored nudges, and the way back (push.js waterEase). */
+  const easeBox = h('div');
+  function paintEase() {
+    const ease = waterPrefs.on && !waterPrefs.keep ? state.waterEase : 1;
+    easeBox.replaceChildren(
+      ...(ease === 1
+        ? []
+        : [
+            h(
+              'div',
+              { class: 'gb-feature-row' },
+              h(
+                'div',
+                { class: 'gb-feature-row-text' },
+                h('div', { class: 'gb-feature-row-label' }, ease === 0 ? 'Paused for now' : 'Half as often for now'),
+                h('div', { class: 'gb-feature-row-desc' }, 'No water has been logged for a few days. They come back when you log a drink.')
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'gb-btn gb-btn--ghost gb-btn--compact',
+                  onclick: () => {
+                    state.waterEase = 1;
+                    saveWater({ keep: true });
+                    paintEase();
+                  },
+                },
+                'Keep reminding me'
+              )
+            ),
+          ])
+    );
+  }
+  paintEase();
+  waterFields.prepend(easeBox);
   waterEverySel.onchange = () => saveWater({ everyMins: Number(waterEverySel.value) });
   // Only save a window that makes sense — a half-typed time in a native picker
   // fires change events, and `to <= from` would mean no nudges at all with
@@ -2577,7 +2660,10 @@ function openProfileSettings(initialTab) {
     waterSwitch.classList.toggle('is-on', next);
     waterSwitch.setAttribute('aria-checked', next ? 'true' : 'false');
     waterFields.style.display = next ? '' : 'none';
-    saveWater({ on: next });
+    // onSince: the back-off (push.js waterEase) counts from here until a drink is logged.
+    saveWater(next ? { on: true, onSince: todayKey() } : { on: false });
+    state.waterEase = 1;
+    paintEase();
     toastSuccess(next ? 'Water reminders on.' : 'Water reminders off.');
   };
   const waterSectionBody = h(
@@ -3476,6 +3562,12 @@ function openProfileSettings(initialTab) {
       'A copy of everything your account holds, as a JSON file.'
     ),
     downloadDataButton(),
+    h(
+      'button',
+      { type: 'button', class: 'gb-btn gb-btn--ghost gb-account-signout', onclick: () => openFeedback() },
+      Icon('message-circle', { size: 16 }),
+      'Send feedback'
+    ),
     ...securitySection(),
     operatorSection(),
     h('h3', { class: 'gb-settings-sec-label' }, 'Danger zone'),

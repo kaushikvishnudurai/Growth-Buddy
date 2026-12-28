@@ -18,6 +18,10 @@ public final class AdminAccess {
     private AdminAccess() {
     }
 
+    static Set<String> emails() {
+        return EMAILS;
+    }
+
     /** True for a listed email, any case. Null or blank is never an admin. */
     public static boolean isAdmin(String email) {
         return email != null && EMAILS.contains(email.trim().toLowerCase(Locale.ROOT));

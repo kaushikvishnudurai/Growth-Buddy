@@ -13,9 +13,13 @@ import com.growthbuddy.reminder.ReminderService;
 import com.growthbuddy.task.TaskService;
 import com.growthbuddy.water.WaterService;
 import com.growthbuddy.wellness.WellnessService;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -76,8 +80,50 @@ public class QuickAddApplier {
         return habits.names(userId);
     }
 
+    /** One saved line and how to take it back. */
+    private record Undo(String line, Runnable run) {}
+
+    private record Batch(Instant at, List<Undo> undos) {}
+
+    /** How long UNDO reaches back. Later than this the app's own lists are the place to fix it. */
+    static final Duration UNDO_FOR = Duration.ofMinutes(30);
+
+    /**
+     * Each account's last message, for a reply of UNDO.
+     * ponytail: in memory, newest 1000 accounts: a restart inside the half hour
+     * answers "nothing to undo", never the wrong thing. A table if there are two instances.
+     */
+    private final Map<UUID, Batch> last = Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<UUID, Batch> e) {
+            return size() > 1000;
+        }
+    });
+
+    /**
+     * Take back what the last message saved, newest first. Returns one line per
+     * thing removed; empty when there is nothing (or it is over {@link #UNDO_FOR} old).
+     */
+    public List<String> undoLast(UUID userId, Instant now) {
+        Batch b = last.remove(userId);
+        if (b == null || b.at().isBefore(now.minus(UNDO_FOR))) return List.of();
+        List<String> lines = new ArrayList<>();
+        for (int i = b.undos().size() - 1; i >= 0; i--) {
+            Undo u = b.undos().get(i);
+            try {
+                u.run().run();
+                lines.add("Removed - " + u.line());
+            } catch (Exception ex) {
+                log.info("WhatsApp undo refused: {}", ex.getMessage());
+                lines.add("Couldn't undo - " + u.line());
+            }
+        }
+        return lines;
+    }
+
     public List<String> apply(UUID userId, Map<String, Boolean> features, List<Intent> intents, LocalDate today) {
         List<String> lines = new ArrayList<>();
+        List<Undo> undos = new ArrayList<>();
         for (Intent it : intents) {
             String feature = FEATURE.get(it.type());
             if (feature != null && features != null && Boolean.FALSE.equals(features.get(feature))) {
@@ -85,35 +131,59 @@ public class QuickAddApplier {
                 continue;
             }
             try {
-                lines.add(one(userId, it, today));
+                Runnable[] undo = new Runnable[1];
+                String line = one(userId, it, today, undo);
+                lines.add(line);
+                if (undo[0] != null) undos.add(new Undo(line, undo[0]));
             } catch (Exception ex) {
                 log.info("WhatsApp quick add {} refused: {}", it.type(), ex.getMessage());
                 lines.add("Couldn't save the " + it.type().replace('_', ' ') + ": " + ex.getMessage());
             }
         }
+        // UNDO means the message just answered: one that saved only things with no
+        // undo clears the slot, or it would take back the message before it.
+        if (!undos.isEmpty()) last.put(userId, new Batch(Instant.now(), undos));
+        else if (!intents.isEmpty()) last.remove(userId);
         return lines;
     }
 
-    private String one(UUID userId, Intent it, LocalDate today) {
+    /** True when a reply of UNDO would take something back. */
+    public boolean canUndo(UUID userId) {
+        return last.containsKey(userId);
+    }
+
+    /**
+     * {@code undo[0]} is set when the write can be taken back. Sleep and mood
+     * overwrite the day's entry, and a claimed payment was already there, so those
+     * three have none: sending the right value again is the fix.
+     */
+    private String one(UUID userId, Intent it, LocalDate today, Runnable[] undo) {
         switch (it.type()) {
             case "task" -> {
-                tasks.createTitled(userId, it.title());
+                UUID id = tasks.createTitled(userId, it.title());
+                undo[0] = () -> tasks.delete(userId, id);
                 return "Task added: " + it.title();
             }
             case "task_done" -> {
-                String done = tasks.completeMatching(userId, it.title());
-                return done == null ? "No open task matches \"" + it.title() + "\"." : "Done: " + done;
+                TaskService.Finished done = tasks.completeMatching(userId, it.title());
+                if (done == null) return "No open task matches \"" + it.title() + "\".";
+                undo[0] = () -> tasks.toggle(userId, done.id(), false);
+                return "Done: " + done.title();
             }
             case "habit" -> {
-                String name = habits.tickNamed(userId, it.name());
-                return name == null ? "No habit called \"" + it.name() + "\"." : "Habit ticked: " + name;
+                HabitService.Ticked hit = habits.tickNamed(userId, it.name());
+                if (hit == null) return "No habit called \"" + it.name() + "\".";
+                if (hit.changed()) undo[0] = () -> habits.toggleToday(userId, hit.id(), false);
+                return "Habit ticked: " + hit.name();
             }
             case "habit_new" -> {
-                habits.createNamed(userId, it.name());
+                UUID id = habits.createNamed(userId, it.name());
+                undo[0] = () -> habits.delete(userId, id);
                 return "New habit: " + it.name();
             }
             case "water" -> {
-                water.addMl(userId, it.amountMl());
+                UUID id = water.addMl(userId, it.amountMl());
+                undo[0] = () -> water.deleteEntry(userId, id);
                 return "Water: " + it.amountMl() + " ml";
             }
             case "sleep" -> {
@@ -135,29 +205,40 @@ public class QuickAddApplier {
                             + (it.note() == null || it.note().isBlank() ? "" : " (" + it.note() + ")")
                             + " - matched the payment already captured";
                 }
-                var res = money.applyLedger(userId, ledgerWrite(it, today, money.defaultAccountId(userId, it.type())));
+                ObjectNode write = ledgerWrite(it, today, money.defaultAccountId(userId, it.type()));
+                var res = money.applyLedger(userId, write);
                 if (!res.path("rejected").isEmpty()) {
                     throw new IllegalArgumentException(res.path("rejected").get(0).path("reason").asText());
                 }
+                String rowId = write.path("upserts").get(0).path("id").asText();
+                undo[0] = () -> {
+                    ObjectNode del = json.createObjectNode();
+                    del.putArray("deletes").add(rowId);
+                    money.applyLedger(userId, del);
+                };
                 return ("expense".equals(it.type()) ? "Expense: " : "Income: ") + it.amount()
                         + (it.note() == null || it.note().isBlank() ? "" : " (" + it.note() + ")");
             }
             case "food" -> {
-                food.addNamed(userId, it.name(), it.meal(), it.kcal(), it.date());
+                UUID id = food.addNamed(userId, it.name(), it.meal(), it.kcal(), it.date());
+                undo[0] = () -> food.deleteEntry(userId, id);
                 return "Food: " + it.name();
             }
             case "reminder" -> {
-                reminders.createSpoken(userId, it.text(), it.date(), it.time(), it.endTime(), it.tag(),
+                UUID id = reminders.createSpoken(userId, it.text(), it.date(), it.time(), it.endTime(), it.tag(),
                         it.repeat(), it.until(), it.notifyBefore());
+                undo[0] = () -> reminders.delete(userId, id, "all", null);
                 return "Reminder: " + it.text() + " - " + (it.date().equals(today) ? "today" : it.date().toString())
                         + (it.time() == null ? "" : " " + it.time().format(DateTimeFormatter.ofPattern("HH:mm")));
             }
             case "note" -> {
-                notes.createText(userId, it.text());
+                UUID id = notes.createText(userId, it.text());
+                undo[0] = () -> notes.delete(userId, id);
                 return "Note saved.";
             }
             case "goal" -> {
-                goals.createTitled(userId, it.title());
+                UUID id = goals.createTitled(userId, it.title());
+                undo[0] = () -> goals.delete(userId, id);
                 return "Goal added: " + it.title();
             }
             default -> {

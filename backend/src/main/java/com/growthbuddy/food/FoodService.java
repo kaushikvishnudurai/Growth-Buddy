@@ -300,6 +300,10 @@ public class FoodService {
     // Not @Transactional: the estimate below can be an OpenFoodFacts lookup and
     // an AI call, and a transaction would hold a pooled connection through both.
     public FoodSummaryResponse addEntry(UUID userId, AddFoodEntryRequest req) {
+        return summary(userId, save(userId, req).getLogDate());
+    }
+
+    private FoodEntry save(UUID userId, AddFoodEntryRequest req) {
         if (req == null || !StringUtils.hasText(req.foodName())) {
             throw ApiException.badRequest("foodName is required");
         }
@@ -427,8 +431,7 @@ public class FoodService {
         }
         e.setLogDate(logDate);
 
-        FoodEntry saved = entries.save(e);
-        return summary(userId, saved.getLogDate());
+        return entries.save(e);
     }
 
     /**
@@ -994,11 +997,11 @@ public class FoodService {
 
     /** Quick add from WhatsApp (QuickAddApplier): a dish by name, its calories estimated unless given. */
     @Transactional
-    public void addNamed(UUID userId, String name, String meal, Integer kcal, LocalDate day) {
+    public UUID addNamed(UUID userId, String name, String meal, Integer kcal, LocalDate day) {
         MealSlot slot = meal == null ? null : MealSlot.valueOf(meal);
         // A past day files at its noon, as updateEntry moves one; null is now.
         Instant at = day == null ? null : day.atTime(12, 0).atZone(clock.zoneOf(userId)).toInstant();
-        addEntry(userId, new AddFoodEntryRequest(name, null, null, null, null, null, at, kcal, null, slot,
-                null, null, null, null, null, null));
+        return save(userId, new AddFoodEntryRequest(name, null, null, null, null, null, at, kcal, null, slot,
+                null, null, null, null, null, null)).getId();
     }
 }

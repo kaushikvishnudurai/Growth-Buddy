@@ -1371,13 +1371,16 @@ public class HabitService {
 
     /* ---- Quick add from WhatsApp (QuickAddApplier), where the DTOs can't reach ---- */
 
-    /** Ticks today on the habit with this name; its name, or null when there is none. Already done = left alone. */
+    /** What {@link #tickNamed} found; {@code changed} false when it was already done. */
+    public record Ticked(UUID id, String name, boolean changed) {}
+
+    /** Ticks today on the habit with this name, or null when there is none. Already done = left alone. */
     @Transactional
-    public String tickNamed(UUID userId, String name) {
+    public Ticked tickNamed(UUID userId, String name) {
         for (HabitResponse h : list(userId)) {
             if (h.name() != null && h.name().equalsIgnoreCase(name == null ? "" : name.strip())) {
                 if (!h.doneToday()) toggleToday(userId, h.id());
-                return h.name();
+                return new Ticked(h.id(), h.name(), !h.doneToday());
             }
         }
         return null;
@@ -1388,8 +1391,8 @@ public class HabitService {
     }
 
     @Transactional
-    public void createNamed(UUID userId, String name) {
-        create(userId, new CreateHabitRequest(name, null, "repeat", null, null, null, null, null, null, null,
-                null, null));
+    public UUID createNamed(UUID userId, String name) {
+        return create(userId, new CreateHabitRequest(name, null, "repeat", null, null, null, null, null, null, null,
+                null, null)).id();
     }
 }

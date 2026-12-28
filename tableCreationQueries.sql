@@ -970,6 +970,7 @@ CREATE TABLE IF NOT EXISTS `reminder_dispatch_log` (
   `status` varchar(16) NOT NULL,
   `snooze_of` char(36) DEFAULT NULL,
   `attempts` int NOT NULL DEFAULT 0,
+  `late_seconds` int DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `ux_rem_dispatch_unique` (`reminder_id`,`occurrence_date`),
   KEY `ix_rem_dispatch_status_time` (`status`,`created_at`)
@@ -1308,4 +1309,18 @@ CREATE TABLE IF NOT EXISTS `feature_locks` (
   `reason` varchar(200) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL,
   PRIMARY KEY (`user_id`,`feature`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- A note to whoever runs the app (POST /api/feedback, user/FeedbackController), read in
+-- Settings, Account, Operator. Plain JDBC, no entity, so DataSeeder creates it on boot too.
+CREATE TABLE IF NOT EXISTS `feedback` (
+  `id` char(36) NOT NULL,
+  `user_id` char(36) NOT NULL,
+  `screen` varchar(40) DEFAULT NULL,
+  `build` varchar(12) DEFAULT NULL,
+  `body` varchar(1000) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_feedback_user` (`user_id`),
+  KEY `ix_feedback_time` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

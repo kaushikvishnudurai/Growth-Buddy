@@ -168,4 +168,17 @@ assert.equal(
   "the account's day's mood counts as logged"
 );
 
+// The evening look-over: after 20:00, in full, once, and back if more is written.
+{
+  const ap = { log: [{ d: today, k: 'money', ref: 'a', t: 'Rs 20 Tea' }, { d: back(1), k: 'habit', ref: 'b', t: 'Walk' }] };
+  const at8 = (autopilot) => pickOneThing({ autopilot, now: at(20), skipKinds: ['mood'] });
+  assert.equal(at8(ap).why, 'Rs 20 Tea', "today's only");
+  assert.equal(pickOneThing({ autopilot: ap, now: at(19), skipKinds: ['mood'] }), null);
+  const { markReviewed, prune } = await import('./autopilot.js');
+  const seen = markReviewed(ap, today);
+  assert.equal(at8(seen), null);
+  assert.equal(at8(prune(seen, today)), null, 'seen survives a prune');
+  assert.equal(at8({ ...seen, log: [...seen.log, { d: today, k: 'habit', ref: 'c', t: 'Run' }] }).title, '2 things were logged for you today');
+}
+
 console.log('one-thing ok');

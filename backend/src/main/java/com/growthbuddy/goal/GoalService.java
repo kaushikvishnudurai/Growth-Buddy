@@ -301,7 +301,7 @@ public class GoalService {
 
     /** Quick add from WhatsApp (QuickAddApplier). */
     @Transactional
-    public void createTitled(UUID userId, String title) {
-        create(userId, new CreateGoalRequest(title, null, GoalHorizon.short_term, null));
+    public UUID createTitled(UUID userId, String title) {
+        return create(userId, new CreateGoalRequest(title, null, GoalHorizon.short_term, null)).id();
     }
 }

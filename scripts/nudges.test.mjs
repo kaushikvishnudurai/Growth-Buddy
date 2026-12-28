@@ -11,6 +11,8 @@ import {
   stepsTarget,
   focusMinutesTarget,
   suggestHealthLink,
+  suggestStepsGoal,
+  renameSteps,
 } from './nudges.js';
 
 // usualSleep: median across midnight, 3 nights minimum, today and >14 days ignored.
@@ -197,5 +199,16 @@ assert.deepEqual(suggestHealthLink('Gym 45 min'), { link: 'workout', target: 45 
 assert.deepEqual(suggestHealthLink('Take the stairs'), { link: 'floors', target: 10 });
 assert.equal(suggestHealthLink('Meditate'), null);
 assert.equal(suggestHealthLink('Read 20 min'), null);
+
+// A step target from the user's own week, up or down; never from a thin one.
+assert.deepEqual(suggestStepsGoal([6400, 6100, 7000, 5200, 6600, null, null], 10000), { usual: 6400, target: 6500, current: 10000 });
+assert.equal(suggestStepsGoal([12000, 12400, 11800, 12100, 13000, 12200, 11900], 8000).target, 12000);
+assert.equal(suggestStepsGoal([6400, 6100, 7000, 5200, null, null, null], 10000), null, 'four days');
+assert.equal(suggestStepsGoal([7600, 7600, 7600, 7600, 7600], 8000), null, 'close enough');
+assert.equal(suggestStepsGoal([200, 200, 200, 200, 200], 8000).target, 1000);
+assert.equal(renameSteps('Walk 8k steps', 6500), 'Walk 6,500 steps');
+assert.equal(renameSteps('10,000 steps', 6500), '6,500 steps');
+assert.equal(renameSteps('Evening walk', 6500), 'Evening walk');
+assert.equal(stepsTarget(renameSteps('Walk 8k steps', 6500)), 6500, 'the new name reads back as the new target');
 
 console.log('nudges: ok');

@@ -57,6 +57,14 @@ public class ReminderDispatchLog {
     @Column(name = "attempts", nullable = false)
     private int attempts;
 
+    /**
+     * Seconds between the moment this occurrence was due to ring and the moment the
+     * server took it to send. Null on a snooze's row and on rows from before the
+     * column. The Operator box's on-time rate (ReminderPunctuality).
+     */
+    @Column(name = "late_seconds")
+    private Integer lateSeconds;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

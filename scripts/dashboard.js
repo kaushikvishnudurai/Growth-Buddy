@@ -305,7 +305,7 @@ function planChips({ water, wellness, onQuickAddWater, onAddSleep, onAddMood, sk
 /* The one thing today (one-thing.js picks it): pinned above the layout, not a
    widget, so saved layouts never see it. One button, the existing handler; the
    render after it succeeds picks the next thing, or drops the card. */
-function oneThingFor({ tasks, habits, water, wellness, money, phoneNight, waterUsualHours, features, skipKinds, toggleTask, toggleHabit, onOpenMoney, onConfirmSleep, onAddSleep, onQuickAddWater, onAddMood }) {
+function oneThingFor({ tasks, habits, water, wellness, money, phoneNight, waterUsualHours, autopilot, stepsGoal, features, skipKinds, onReviewed, onReviewChange, onStepsGoal, toggleTask, toggleHabit, onOpenMoney, onConfirmSleep, onAddSleep, onQuickAddWater, onAddMood }) {
   const act = {
     streak: toggleHabit,
     overdue: toggleTask,
@@ -313,10 +313,13 @@ function oneThingFor({ tasks, habits, water, wellness, money, phoneNight, waterU
     sleep: onConfirmSleep,
     water: onQuickAddWater,
     mood: onAddMood && (() => onAddMood()),
+    review: onReviewed,
+    stepsGoal: onStepsGoal && ((s) => onStepsGoal(s, true)),
   };
-  const one = pickOneThing({ tasks, habits, water, wellness, money, phoneNight, waterUsualHours, features, skipKinds, can: (k) => !!act[k], today: todayKey(), hour: zoneParts(new Date()) / 60 });
+  const alt = { review: onReviewChange, stepsGoal: onStepsGoal && ((s) => onStepsGoal(s, false)) };
+  const one = pickOneThing({ tasks, habits, water, wellness, money, phoneNight, waterUsualHours, autopilot, stepsGoal, features, skipKinds, can: (k) => !!act[k], today: todayKey(), hour: zoneParts(new Date()) / 60 });
   // The sleep guess's times open the sleep dialog: a night that was close but not right.
-  return one && { ...one, run: () => act[one.kind](one.arg), edit: one.kind === 'sleep' ? onAddSleep : null };
+  return one && { ...one, run: () => act[one.kind](one.arg), edit: one.kind === 'sleep' ? onAddSleep : null, runAlt: one.alt ? () => alt[one.kind](one.arg) : null };
 }
 
 function OneThingCard(one) {
@@ -341,9 +344,12 @@ function OneThingCard(one) {
           h('div', { class: 'gb-coach-why' }, one.why)
         ),
         h(
-          'button',
-          { type: 'button', class: 'gb-btn gb-btn--primary gb-btn--compact', onclick: one.run },
-          one.label
+          'div',
+          { class: 'gb-wellness-quick-opts' },
+          h('button', { type: 'button', class: 'gb-btn gb-btn--primary gb-btn--compact', onclick: one.run }, one.label),
+          one.runAlt
+            ? h('button', { type: 'button', class: 'gb-btn gb-btn--ghost gb-btn--compact', onclick: one.runAlt }, one.alt)
+            : null
         )
       ),
     ],
@@ -3235,6 +3241,11 @@ function ScreenDashboard({
   wellness,
   phoneNight,
   waterUsualHours,
+  autopilot,
+  stepsGoal,
+  onReviewed,
+  onReviewChange,
+  onStepsGoal,
   reminders,
   foodSummary,
   dayFoodLoading,
@@ -3331,6 +3342,11 @@ function ScreenDashboard({
     money,
     phoneNight,
     waterUsualHours,
+    autopilot,
+    stepsGoal,
+    onReviewed,
+    onReviewChange,
+    onStepsGoal,
     features,
     skipKinds: onboardAsksMood ? ['mood'] : [],
     toggleTask,

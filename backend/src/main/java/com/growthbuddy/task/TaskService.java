@@ -236,18 +236,21 @@ public class TaskService {
     /* ---- Quick add from WhatsApp (QuickAddApplier), where the DTOs can't reach ---- */
 
     @Transactional
-    public void createTitled(UUID userId, String title) {
-        create(userId, new CreateTaskRequest(title, null, null, null, null));
+    public UUID createTitled(UUID userId, String title) {
+        return create(userId, new CreateTaskRequest(title, null, null, null, null)).id();
     }
 
-    /** Ticks off the open task whose title best matches {@code words}; its title, or null for none. */
+    /** What {@link #completeMatching} ticked. */
+    public record Finished(UUID id, String title) {}
+
+    /** Ticks off the open task whose title best matches {@code words}; null for none. */
     @Transactional
-    public String completeMatching(UUID userId, String words) {
+    public Finished completeMatching(UUID userId, String words) {
         Task best = bestMatch(repo.findByUserIdAndDeletedAtIsNullOrderByCreatedAtAsc(userId).stream()
                 .filter(t -> !t.isDone()).toList(), words);
         if (best == null) return null;
         toggle(userId, best.getId());
-        return best.getTitle();
+        return new Finished(best.getId(), best.getTitle());
     }
 
     /** Same title, else the title inside the words or the words inside the title; the closest length wins. */

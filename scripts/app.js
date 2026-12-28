@@ -34,7 +34,7 @@ import {
 import { setLocale, localeFromUser, fmtDate } from './i18n.js';
 import { BREAK_LENGTHS, breakState, breakDays, startBreak, endBreak } from './break.js';
 import { installCameraGate, cameraAskAgain } from './camera.js';
-import { dateKey, parseWhen } from './dates.js'; // todayKey is the account's day, below
+import { addDays, dateKey, parseWhen } from './dates.js'; // todayKey is the account's day, below
 import {
   ScreenDashboard,
   ScreenFood,
@@ -146,6 +146,8 @@ import {
   focusMinutesTarget,
   HEALTH_LINKS,
   noteKey,
+  suggestStepsGoal,
+  renameSteps,
 } from './nudges.js';
 import * as autopilot from './autopilot.js';
 import {
@@ -157,6 +159,7 @@ import {
   syncDeviceAlarms,
   cancelAllAlarms,
   usualDrinkHours,
+  waterEase,
   WATER_DEFAULTS,
   WATER_ACTION_ML,
   notificationTarget,
@@ -2515,9 +2518,19 @@ async function openTour({ thenSetup = false } = {}) {
     return;
   }
   mod.openTour({
-    todayKey,
     nowHHMM: () => accountHHMM(),
-    addReminder: (key, text, time) => addReminder(key, text, time),
+    readSentence: async (text) => {
+      const r = await parseQuickAdd(text);
+      return r.intents
+        .filter((it) => !CONTROL_INTENTS.has(it.type))
+        .map((it) => ({ it, d: describeIntent(it) }))
+        .filter((x) => x.d && !x.d.unknown && !x.d.unticked);
+    },
+    // How many landed, and where: "Logged to Money, Water and Calendar."
+    saveSentence: async (rows) => {
+      const applied = await applyQuickAdd(rows.map((x) => x.it));
+      return { n: applied.length, line: loggedToLine(applied) };
+    },
     enablePushFlow,
     saveUiPrefs,
     snoozeMinutes,
@@ -2613,6 +2626,8 @@ async function openFirstRunSetup(resumeAt) {
         ? { setupDone: true, setupStep: null, healthAsked: true }
         : { setupDone: true, setupStep: null };
       saveUiPrefs(tz ? { ...done, tzAsked: tz } : done);
+      // Nice to have: a failure just leaves every part on.
+      if (packs) startSmall(packs.ids()).catch(() => {});
       // Home drew an empty shell while setup was pending (setupPending in
       // dashboard.js); nothing else re-renders on Skip, Escape or the backdrop,
       // so Home stayed blank until a reload.
@@ -2636,6 +2651,7 @@ async function openFirstRunSetup(resumeAt) {
   const saveStep = () => saveUiPrefs({ setupStep: stepKey(at) });
   saveStep();
   let saidDone = false; // the goal step's apply() already toasts "You're set up"
+  let packs = null; // the goal step's picker, for startSmall
   const dots = h(
     'div',
     { class: 'gb-setup-dots', 'aria-hidden': 'true' },
@@ -2715,7 +2731,10 @@ async function openFirstRunSetup(resumeAt) {
   // ponytail: a new account has no spending, so planStarter offers no budget
   // (budgetsFrom); offer one once Money has 30 days of spending.
   function goalStep() {
-    const p = starterPicker(mod);
+    const p = (packs = starterPicker(mod));
+    p.body.append(
+      h('p', { class: 'gb-field-hint', style: { marginTop: '12px' } }, 'You start with the essentials. Circle, Family' + (isNative() ? '' : ', Health') + ' and the Focus timer are in Settings, Layout when you want them.')
+    );
     // The button says what it will do: "Next" (or "Done" when nothing follows) until a chip is on.
     const idle = steps.length > 1 ? 'Next' : 'Done';
     p.body.addEventListener('click', () => {
@@ -4322,6 +4341,37 @@ async function undoAutoAction(entry) {
     }
   }
   render();
+}
+
+/* A step target from the user's own last 7 days (nudges.js suggestStepsGoal), for
+   a steps habit with a target. Asked on Home, at most once a week either way
+   (ui_prefs.stepsAsked); nothing changes without the tap. */
+function stepsGoalOffer() {
+  const asked = ((state.user && state.user.uiPrefs) || {}).stepsAsked;
+  if (asked && daysFrom(asked, todayKey()) < 7) return null;
+  if (!(health.readings || []).length) return null;
+  const hb = (state.habits || []).find(
+    (x) => x.active !== false && (x.healthLink === 'steps' || (!x.healthLink && x.metric === 'steps' && stepsTarget(x.name)))
+  );
+  if (!hb) return null;
+  const phone = {};
+  for (const r of health.readings)
+    if (r.type === 'steps' && r.source === 'phone') phone[r.day] = Math.max(phone[r.day] || 0, Number(r.value) || 0);
+  const days = Array.from({ length: 7 }, (_, i) => phone[addDays(todayKey(), -1 - i)] || null);
+  const s = suggestStepsGoal(days, hb.healthLink ? Number(hb.healthTarget) : stepsTarget(hb.name));
+  return s && { ...s, habitId: hb.id };
+}
+async function answerStepsGoal(s, take) {
+  const hb = (state.habits || []).find((x) => x.id === s.habitId);
+  try {
+    if (take && hb)
+      await updateHabit(hb.id, { name: renameSteps(hb.name, s.target), healthLink: 'steps', healthTarget: s.target });
+    saveUiPrefs({ stepsAsked: todayKey() });
+    if (take) toastSuccess('Your step goal is now ' + s.target.toLocaleString() + '.');
+    render();
+  } catch (err) {
+    toastError(err, 'Could not change that goal.');
+  }
 }
 
 /* A hand un-tick of a day the app ticked: remembered, so it is never re-ticked. */
@@ -6533,6 +6583,11 @@ async function quickAddWater(amountMl, dayKey, drinkType, opts) {
       { id: tempId, amountMl, loggedAt, drinkType: drink || 'water', effectiveMl: counts },
     ],
   };
+  // A logged drink brings eased-off nudges back at once (push.js waterEase).
+  if (state.waterEase !== 1) {
+    state.waterEase = 1;
+    reSyncDeviceAlarms();
+  }
   render();
   waterInFlight++;
   // Write-ahead (see sendAhead): on this phone, marked live, before the POST.
@@ -9206,7 +9261,7 @@ function settingsContext() {
     openIcsImportDialog, snoozeMinutes, ringSettingRow, cancelReminderSnooze, waterReminderPrefs,
     reSyncDeviceAlarms, deleteReminder, deleteReminders, editReminder, openModal, segmented, relativeTime, FEATURE_DEFS, featureOn,
     featureSwitchRow, lazyScreen, repaintOverlays, privacyLink, otpBoxes, logout, endSession, render,
-    breakPrefs, breakUntilLabel, takeBreak, endBreakNow, autopilotState, undoAutoAction, turnOffAutopilotRule,
+    breakPrefs, breakUntilLabel, takeBreak, endBreakNow, autopilotState, undoAutoAction, turnOffAutopilotRule, openFeedback,
   };
 }
 
@@ -10175,6 +10230,7 @@ function loadWaterUsualHours() {
   return api('/api/water/times?days=14')
     .then((times) => {
       const hours = usualDrinkHours(times);
+      state.waterEase = waterEase(times, waterReminderPrefs(), new Date());
       const changed = JSON.stringify(hours) !== JSON.stringify(state.waterUsualHours);
       state.waterUsualHours = hours;
       if (nudge) reSyncDeviceAlarms();
@@ -10356,7 +10412,7 @@ function reSyncDeviceAlarms() {
   if (!alarmInputsLoaded) return;
   syncDeviceAlarms({
     reminders: state.reminders,
-    water: Object.assign(waterReminderPrefs(), { usualHours: state.waterUsualHours }),
+    water: Object.assign(waterReminderPrefs(), { usualHours: state.waterUsualHours, ease: state.waterEase }),
     // A paused habit is out of the server's reminders too (findDeliverable).
     // Muting Habits in Settings → Alerts silences the phone too, not just web push.
     habits: notifyMuted('habits') ? [] : (state.habits || []).filter((x) => x.active !== false),
@@ -11680,6 +11736,7 @@ function starterPicker({ PACKS, planStarter }, preselect, onChange) {
   return {
     body: h('div', null, chips, list),
     picked: () => picked.size, // the first-run goal step reads it
+    ids: () => [...picked],
     apply: async () => {
       const all = rows.filter((r) => r.it.kind !== 'note' && chosen.get(keyOf(r))).map((r) => r.it);
       if (!all.length) throw new Error(picked.size ? 'Nothing selected — switch at least one on.' : 'Pick a goal first.');
@@ -12447,6 +12504,30 @@ function screenEnabled(screen) {
     Every reply carries all the switches: only the newest toggle's is adopted,
     or an older one landing late turned a newer switch back. */
 const featureSaves = latestSeq();
+/* A new account starts without a few parts (starter-packs.js startsOff), listed in
+   ui_prefs.startedOff until the user decides on each. Opening one of them by any
+   link (a circle invite, a bell card) is that decision: it comes on. One the user
+   switched off themselves is not in the list and stays off. */
+function wakeFeature(screen) {
+  const key = SCREEN_FEATURE[screen];
+  const off = ((state.user && state.user.uiPrefs) || {}).startedOff || [];
+  if (!off.includes(key) || ((state.user && state.user.lockedFeatures) || []).includes(key)) return false;
+  state.user.features = { ...state.user.features, [key]: true }; // now, so this render shows the screen
+  setFeature(key, true).catch((err) => toastError(err, 'Could not turn that on.'));
+  return true;
+}
+async function startSmall(packIds) {
+  const { startsOff } = await import('./starter-packs.js');
+  const keys = startsOff(packIds, isNative()).filter((k) => featureOn(k));
+  if (!keys.length || !state.user) return;
+  const updated = await api('/api/auth/features', {
+    method: 'PUT',
+    body: JSON.stringify({ features: Object.fromEntries(keys.map((k) => [k, false])) }),
+  });
+  syncUserSession(updated);
+  saveUiPrefs({ startedOff: keys });
+  render();
+}
 async function setFeature(key, value) {
   const n = featureSaves.start('features');
   const updated = await api('/api/auth/features', {
@@ -12455,6 +12536,9 @@ async function setFeature(key, value) {
   });
   if (!featureSaves.isLatest('features', n)) return;
   syncUserSession(updated);
+  // After the sync: the reply carries the ui_prefs from before this write.
+  const off = (state.user.uiPrefs || {}).startedOff || [];
+  if (off.includes(key)) saveUiPrefs({ startedOff: off.filter((k) => k !== key) });
   render();
   // Home's Outlook ranks over the insight history, which was read under the
   // old switches: with Water off it showed no top insight until a reload.
@@ -12463,6 +12547,27 @@ async function setFeature(key, value) {
   loadInsightHistory();
   // The server's score drops what a switched-off feature held; the ring kept the old number.
   refreshScoreLater();
+}
+/* A note to whoever runs the app (POST /api/feedback): Settings, Account, and the
+   toast after switching a feature off. `about` goes in front of what they type. */
+function openFeedback(about) {
+  const text = h('textarea', { class: 'gb-input', rows: '4', maxlength: '900', 'aria-label': 'Your feedback' });
+  openModal({
+    title: about || 'Send feedback',
+    sub: 'What got in the way, or what is missing? The person who builds this reads it, with your email address.',
+    body: h('div', { class: 'gb-form' }, text),
+    primary: 'Send',
+    errorMessage: 'Could not send that.',
+    onPrimary: async () => {
+      const said = text.value.trim();
+      if (!said) throw fieldRefusal(text, 'Write a few words first.');
+      await api('/api/feedback', {
+        method: 'POST',
+        body: JSON.stringify({ text: (about ? about + ': ' : '') + said, screen: state.screen, build: String(window.GB_BUILD || '') }),
+      });
+      toastSuccess('Sent. Thank you.');
+    },
+  });
 }
 /* One feature's on/off row (Settings › Layout), with its rollback-on-failure. */
 function featureSwitchRow(def) {
@@ -12487,6 +12592,7 @@ function featureSwitchRow(def) {
     sw.setAttribute('aria-checked', next ? 'true' : 'false');
     try {
       await setFeature(def.key, next);
+      if (!next) pushToast(def.label + ' is off.', 'success', 6000, { label: 'Tell us why', run: () => openFeedback('Turned off ' + def.label) });
     } catch (err) {
       sw.classList.toggle('is-on', !next);
       sw.setAttribute('aria-checked', !next ? 'true' : 'false');
@@ -12614,6 +12720,14 @@ const SCREENS = {
         // top insight matches Report's on a cold start.
         insightHistory: state.insightHistory,
         waterUsualHours: state.waterUsualHours,
+        autopilot: autopilotState(),
+        stepsGoal: stepsGoalOffer(),
+        onReviewed: () => {
+          saveAutopilot(autopilot.markReviewed(autopilotState(), todayKey()));
+          render();
+        },
+        onReviewChange: () => openProfileSettings('notifications'),
+        onStepsGoal: answerStepsGoal,
         breakDays: breakDays(state.user && state.user.uiPrefs),
         dismissedInsights: dismissedInsights(),
         onDismissInsight: (id) => {
@@ -15079,7 +15193,7 @@ function render() {
   }
 
   // If the active screen belongs to a disabled feature, fall back to home.
-  if (!screenEnabled(state.screen)) {
+  if (!screenEnabled(state.screen) && !wakeFeature(state.screen)) {
     state.screen = 'home';
     if (window.location.hash) history.replaceState(null, '', '#/home');
   }
