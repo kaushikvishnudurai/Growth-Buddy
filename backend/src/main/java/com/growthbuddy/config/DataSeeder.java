@@ -154,21 +154,6 @@ public class DataSeeder implements CommandLineRunner {
                     primary key (user_id, feature)
                 ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_unicode_ci
                 """).executeUpdate();
-
-        // FeedbackController's table, plain JDBC too.
-        em.createNativeQuery("""
-                create table if not exists feedback (
-                    id char(36) not null,
-                    user_id char(36) not null,
-                    screen varchar(40) null,
-                    build varchar(12) null,
-                    body varchar(1000) not null,
-                    created_at datetime(6) not null,
-                    primary key (id),
-                    key ix_feedback_user (user_id),
-                    key ix_feedback_time (created_at)
-                ) engine=InnoDB default charset=utf8mb4 collate=utf8mb4_unicode_ci
-                """).executeUpdate();
     }
 
     private void seedDemoUser() {

@@ -1,30 +1,31 @@
 # SQL schema — `tableCreationQueries.sql` + `migrations.sql`
 
-**Two files, different jobs:**
+**Three places, different jobs:**
 
 | File | What it is |
 |---|---|
-| `tableCreationQueries.sql` | hand-written DDL, the schema of record. One guarded `CREATE TABLE IF NOT EXISTS` per table (count them with `grep -c '^CREATE TABLE'`; a number written here went stale), with old migrations left as comments — the one live `ALTER` is the idempotent `MODIFY COLUMN` widening `family_members.status`'s ENUM; column adds go to `migrations.sql`. **Runnable against a fresh database, against prod, and twice.** **In sync with the live DB as of v6** — the 11 tables ddl-auto had created but nobody had written down were captured from `SHOW CREATE TABLE` and appended, and 11 phantom tables that had no entity and existed nowhere were deleted. |
-| `migrations.sql` | the `ALTER`s that bring an existing database (prod) up to the schema of record. The only thing that can change a live table: prod runs `ddl-auto: none`. |
-| `backend/src/main/resources/db/migration/V*.sql` | removals and data clean-ups, run once each at boot by Flyway (`flyway_schema_history` records them; existing databases are baselined at 0). V1 drops `ui_prefs.taskTemplates`. |
+| `tableCreationQueries.sql` | hand-written DDL, the schema of record. One guarded `CREATE TABLE IF NOT EXISTS` per table (count them with `grep -c '^CREATE TABLE'`; a number written here went stale), with old migrations left as comments — the one live `ALTER` is the idempotent `MODIFY COLUMN` widening `family_members.status`'s ENUM; column adds go to a `V<n>` file. **Runnable against a fresh database, against prod, and twice.** **In sync with the live DB as of v6** — the 11 tables ddl-auto had created but nobody had written down were captured from `SHOW CREATE TABLE` and appended, and 11 phantom tables that had no entity and existed nowhere were deleted. |
+| `backend/src/main/resources/db/migration/V<n>__what.sql` | every schema change from build 139 on. Flyway runs each once at boot, on prod too, before Hibernate, and records it in `flyway_schema_history` (databases from before Flyway are baselined at 0). Data clean-ups go here too. A failing one stops the boot. |
+| `migrations.sql` | closed: the hand-run `ALTER`s from before Flyway, up to build 138. Only for a database older than that. |
 
 `application.yml` sets `ddl-auto: ${SPRING_JPA_DDL_AUTO:update}`, so dev papers over any gap:
 Hibernate creates missing tables and columns on the fly. **`application-prod.yml` sets
 `ddl-auto: ${SPRING_JPA_DDL_AUTO:none}`** — not `validate`, whatever older notes say — so prod adds
-nothing and checks nothing. This file is the only thing that ever changes the live schema:
+nothing and checks nothing. Flyway is the only thing that changes the live schema:
 
 - **A new table** → its `CREATE TABLE IF NOT EXISTS` here. `SchemaCoverageTest` fails the build
-  without it. That is how the 11-table gap opened up.
+  without it. That is how the 11-table gap opened up. **And** the same `CREATE` in a `V<n>` file, for prod.
 - **A new column on a table that already exists** → the `CREATE TABLE` here (for fresh installs)
-  **and** an `ALTER` line in **`migrations.sql`** (for the live one). A column that only ever lands
+  **and** a guarded `ALTER` in a new **`V<n>__what.sql`** (for the live one; copy `V2`). A column that only ever lands
   in the `CREATE TABLE` reaches a fresh database and never prod, and the first query that selects it
   500s. This file alters nothing at all now — a bare `ALTER` aborts the load on whichever database
   already has the column, which is how two fresh loads stopped half-way, and `SchemaCoverageTest`
   fails the build on one.
 
-**Prod is TiDB**, which has no stored procedures — so the migrations are plain `ALTER`s with a check
-query at the top of `migrations.sql` telling you which ones this database still needs. Run the check,
-run only what it reports MISSING. Nothing in either file deletes or rewrites a row.
+**Prod is TiDB**, which has no stored procedures, so a guard is `information_schema` + `PREPARE`. It has
+to be there: a new dev database has no tables when Flyway runs, and a fresh install already has the
+column. Never edit a file that has run (the checksum fails the boot); add the next number.
+Escape hatch: `SPRING_FLYWAY_ENABLED=false` boots without running any.
 
 The last section, "TABLES CAPTURED FROM THE LIVE DB", is verbatim `SHOW CREATE TABLE` output — no FK
 to `users(id)` and `utf8mb4_0900_ai_ci` collation, unlike the hand-written sections above. Left as-is
@@ -53,7 +54,7 @@ so it provably matches the running database.
 | notifications · push_subscriptions | notifications (`kind` ENUM gained `buddy_checkin`: the evening reflection); push_subscriptions `endpoint_hash` (SHA-256 of the TEXT endpoint) under `UNIQUE ux_push_endpoint_hash`, which `PushService.subscribe` upserts on |
 | mentorship_requests | mentorship |
 | calendar_reminders · calendar_reminder_skips · reminder_done · reminder_dispatch_log · habit_reminder_dispatch_log | calendar reminders (`reminder_done` = one occurrence checked off, unique `(reminder_id, occurrence_date)`: not delivered, no device alarm); `habit_reminder_dispatch_log` = the habit reminder scheduler's de-dupe; a snooze's `reminder_dispatch_log` row carries `snooze_of` (the reminder; its `reminder_id` is name-derived) and `attempts`, status `pending` → `sent`/`failed` (the scheduler's at-least-once snooze sweeper); `late_seconds` = how late the occurrence was first claimed (NULL: before it was measured, or a snooze) |
-| feedback | What users wrote from Settings or after switching a feature off: text, screen, build. Plain JDBC (`FeedbackController`), also created by `DataSeeder`. In `USER_OWNED_TABLES`. |
+| feedback | What users wrote from Settings or after switching a feature off: text, screen, build. Plain JDBC (`FeedbackController`), an existing database gets it from Flyway `V2`. In `USER_OWNED_TABLES`. |
 | focus_sessions · weekly_reviews | focus & weekly review |
 | families · family_members · family_meal_plans · family_dish_preferences · family_pantry_items · family_shopping_items · family_favourite_menus · family_multi_day_plans · family_recipes · family_chores | family (`family_recipes` one per `(family_id, dish_key)`; `family_chores` with optional assignee member, `due_date`, `repeat_rule`, `done_at`) |
 | money_state | **the Money document minus the ledger: `user_id`, `data` JSON, `updated_at`** |

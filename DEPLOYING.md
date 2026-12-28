@@ -296,7 +296,7 @@ TiDB Cloud Starter keeps its own automatic backups, but you cannot restore them
 into a different cluster on the free tier — so also take a logical dump you hold:
 
 ```sh
-# Weekly, and always before a migrations.sql change. DB_* are the Render values.
+# Weekly, and always before deploying a new db/migration file. DB_* are the Render values.
 mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" \
   --ssl-mode=REQUIRED --single-transaction --no-tablespaces --set-gtid-purged=OFF \
   "$DB_NAME" | gzip > "gb-$(date +%F).sql.gz"
@@ -310,7 +310,8 @@ encrypt it (`gpg -c`) and treat it like the production database.
 
 1. Create an empty database (a new TiDB cluster or a fresh `DB_NAME`).
 2. `gunzip -c gb-YYYY-MM-DD.sql.gz | mysql -h … -P … -u … -p --ssl-mode=REQUIRED <db>`
-3. Run any `migrations.sql` statements newer than the dump (prod is `ddl-auto: none`).
+3. Nothing to run by hand: Flyway applies newer `db/migration` files at boot (a dump from
+   before build 139 may also need `migrations.sql`).
 4. Point the Render `DB_*` variables at it and redeploy. Check `/actuator/health` is `UP`.
 
 ### After a deploy (smoke test, by hand)

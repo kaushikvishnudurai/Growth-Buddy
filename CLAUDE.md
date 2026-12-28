@@ -101,9 +101,10 @@ fix the doc line if it was wrong. A doc you touch and don't update is worse than
 - Edited `SOUNDS` in `chime.js` → re-run **`node scripts/gen-chimes.mjs`**; it writes `gb_<key>.wav`
   to `public/` and the mobile `res/raw/` (underscore is load-bearing; why: CODEMAP `chime.js`).
 - **New column on an existing `@Entity` → declare it in that table's `CREATE TABLE` in
-  `tableCreationQueries.sql` AND append an `ALTER` to `migrations.sql`.** Two files, two jobs:
-  the first builds a new database, the second is the only thing that can change one that already
-  exists. **Prod is TiDB with `ddl-auto: none`** — it adds nothing and validates nothing — so a
+  `tableCreationQueries.sql` AND add a guarded `ALTER` in a new Flyway file,
+  `backend/src/main/resources/db/migration/V<n>__what.sql` (copy V2).** Two files, two jobs:
+  the first builds a new database, the second runs once at boot and is the only thing that can change
+  one that already exists. A new table needs both too. Never edit a V file that has run. **Prod is TiDB with `ddl-auto: none`** — it adds nothing and validates nothing — so a
   column that lands only in the `CREATE TABLE` reaches a fresh database and never the live one, and
   the first query naming it 500s. `SchemaCoverageTest` fails the build on an `ALTER` in the schema
   file, on an unguarded `CREATE`, and on a migration for a column no `CREATE TABLE` declares.

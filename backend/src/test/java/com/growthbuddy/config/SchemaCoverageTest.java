@@ -110,7 +110,7 @@ class SchemaCoverageTest {
     @Test
     void everyMigrationMatchesAColumnTheSchemaDeclares() throws IOException {
         String schema = Files.readString(repoRoot().resolve("tableCreationQueries.sql"));
-        String migrations = Files.readString(repoRoot().resolve("migrations.sql"));
+        String migrations = Files.readString(repoRoot().resolve("migrations.sql")) + flywayFiles();
         Set<String> orphans = new TreeSet<>();
         Matcher m = ALTER_ADD.matcher(migrations);
         while (m.find()) {
@@ -121,7 +121,7 @@ class SchemaCoverageTest {
             }
         }
         assertThat(orphans)
-                .as("migrations.sql adds a column no CREATE TABLE declares — a fresh install "
+                .as("migrations.sql or a db/migration file adds a column no CREATE TABLE declares — a fresh install "
                         + "would come up without it")
                 .isEmpty();
     }
@@ -193,6 +193,17 @@ class SchemaCoverageTest {
         assertThat(unlisted)
                 .as("migrations.sql adds a column its own check query never asks about")
                 .isEmpty();
+    }
+
+    /** Every Flyway file, joined. */
+    private static String flywayFiles() throws IOException {
+        StringBuilder out = new StringBuilder();
+        try (Stream<Path> files = Files.list(repoRoot().resolve("backend/src/main/resources/db/migration"))) {
+            for (Path f : files.toList()) {
+                out.append('\n').append(Files.readString(f));
+            }
+        }
+        return out.toString();
     }
 
     /** Column names declared inside {@code table}'s CREATE TABLE body. */

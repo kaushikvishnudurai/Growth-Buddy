@@ -1312,7 +1312,7 @@ CREATE TABLE IF NOT EXISTS `feature_locks` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- A note to whoever runs the app (POST /api/feedback, user/FeedbackController), read in
--- Settings, Account, Operator. Plain JDBC, no entity, so DataSeeder creates it on boot too.
+-- Settings, Account, Operator. Plain JDBC, no entity; an existing database gets it from Flyway V2.
 CREATE TABLE IF NOT EXISTS `feedback` (
   `id` char(36) NOT NULL,
   `user_id` char(36) NOT NULL,
