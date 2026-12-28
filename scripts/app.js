@@ -75,6 +75,8 @@ import {
   mealSlotAt,
   effectiveMl,
   labelFor,
+  editedGrams,
+  editedKcal,
   suggestWaterGoalMl,
   slotOf,
   cameraErrorMessage,
@@ -8220,7 +8222,8 @@ function revealBuddyCard() {
 }
 
 /* Fix a logged meal: PUT /api/food/entries/{id}. Typed calories are kept as
-   typed; new grams alone rescale the entry's own kcal/100 g; no AI either way.
+   typed; until then they follow the grams as they change, and the grams follow
+   the count (nutrition.js editedGrams / editedKcal, the server's sums). No AI.
    The answer is the summary of the day the entry ends up on. */
 function openEditFood(entry) {
   const name = h('input', {
@@ -8264,6 +8267,19 @@ function openEditFood(entry) {
     value: String(entry.kcalEstimated || ''),
     'aria-label': 'Calories',
   });
+  // A field typed into stops following; emptied, it follows again.
+  let gramsTyped = false;
+  let kcalTyped = false;
+  const follow = () => {
+    if (count && !gramsTyped) grams.value = editedGrams(entry, Number(count.value)) ?? grams.value;
+    if (!kcalTyped) kcal.value = editedKcal(entry, Number(grams.value)) ?? kcal.value;
+  };
+  grams.addEventListener('input', () => {
+    gramsTyped = grams.value !== '';
+    follow();
+  });
+  kcal.addEventListener('input', () => (kcalTyped = kcal.value !== ''));
+  if (count) count.addEventListener('input', follow);
   const day = h('input', {
     type: 'date',
     class: 'gb-input',
@@ -8335,13 +8351,6 @@ function openEditFood(entry) {
         field('Amount', h('div', { class: 'gb-affix' }, grams, h('span', { class: 'gb-affix-unit' }, 'g'))),
         field('Calories', h('div', { class: 'gb-affix' }, kcal, h('span', { class: 'gb-affix-unit' }, 'kcal')))
       ),
-      h(
-        'div',
-        { class: 'gb-field-hint gb-food-hint' },
-        count
-          ? 'Change the count or the grams alone and the calories follow.'
-          : 'Change the grams alone and the calories follow.'
-      ),
       star
     ),
     primary: 'Save',
@@ -8372,12 +8381,14 @@ function openEditFood(entry) {
         throw new Error("You can't log food for a day that hasn't happened yet.");
       }
       const body = { foodName, mealType: meal.get(), mealSlot: slot.get(), date: day.value || entry.logDate };
-      if (g !== entry.quantityGrams) body.quantityGrams = g;
+      // Grams that only followed the count stay the server's to work out, by the
+      // same piece weight; a new name would make it guess another one.
+      if (g !== entry.quantityGrams && (!count || gramsTyped || foodName !== entry.foodName)) body.quantityGrams = g;
       // Sent with new grams too: the count stays and its piece weight is re-weighed.
       if (count) body.pieces = n;
-      // Unchanged calories with a new amount: let the server rescale them.
+      // Calories nobody typed, with a new amount: the server rescales them as shown.
       const amountChanged = g !== entry.quantityGrams || (count && n !== entry.pieces);
-      if (k !== entry.kcalEstimated || !amountChanged) body.kcal = k;
+      if (kcalTyped || !amountChanged) body.kcal = k;
       const updated = await api('/api/food/entries/' + encodeURIComponent(entry.id), {
         method: 'PUT',
         body: JSON.stringify(body),

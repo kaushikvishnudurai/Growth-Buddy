@@ -7011,7 +7011,7 @@ function ScreenMoney({
                   paint();
                 },
               },
-              showAllIncome ? 'Show latest 6' : 'Show all ' + incomeAll.length
+              showAllIncome ? 'Show latest 6' : 'Show all'
             )
           : null,
       ],

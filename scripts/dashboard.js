@@ -1142,10 +1142,10 @@ function WaterCard({ water, onQuickAddWater, onUpdateWaterGoal, onDeleteWater, w
                   .querySelectorAll('.gb-water-log-row')
                   .forEach((r, i) => (r.hidden = i >= 3 && !showAllWater));
                 btn.setAttribute('aria-expanded', String(showAllWater));
-                btn.textContent = showAllWater ? 'Show latest 3' : 'Show all ' + newestFirst.length;
+                btn.textContent = showAllWater ? 'Show latest 3' : 'Show all';
               },
             },
-            showAllWater ? 'Show latest 3' : 'Show all ' + newestFirst.length
+            showAllWater ? 'Show latest 3' : 'Show all'
           )
         : null,
     ],

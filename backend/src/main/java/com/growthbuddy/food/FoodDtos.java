@@ -312,7 +312,9 @@ record FoodEntryResponse(
         Integer sugarG,
         Integer sodiumMg,
         /** The count it was logged by ("2 pieces"); null when weighed. */
-        Integer pieces) {
+        Integer pieces,
+        /** One piece's grams, so the edit form can follow the count; null when weighed or an old row. */
+        Double pieceGrams) {
 
     static FoodEntryResponse from(FoodEntry e) {
         return new FoodEntryResponse(
@@ -333,7 +335,8 @@ record FoodEntryResponse(
                 e.getFiberG(),
                 e.getSugarG(),
                 e.getSodiumMg(),
-                e.getPieces());
+                e.getPieces(),
+                e.getPieceGrams());
     }
 }
 

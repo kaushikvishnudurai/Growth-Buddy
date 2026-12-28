@@ -94,6 +94,20 @@ export function labelFor(product, grams) {
   };
 }
 
+/* Edit food's live figures, the same sums as FoodService.updateEntry, so what
+   the form shows is what gets saved. null for an amount not (yet) usable. */
+export function editedGrams(entry, pieces) {
+  if (!(pieces >= 1)) return null;
+  if (pieces === entry.pieces) return entry.quantityGrams;
+  const each = entry.pieceGrams ?? entry.quantityGrams / entry.pieces;
+  return Math.max(10, Math.min(2000, Math.round(pieces * each)));
+}
+export function editedKcal(entry, grams) {
+  if (!(grams > 0) || !(entry.quantityGrams > 0)) return null;
+  const ratio = Math.round(grams) / entry.quantityGrams;
+  return Math.max(1, Math.min(5000, Math.round(entry.kcalEstimated * ratio)));
+}
+
 /* The day summary's fibre / sugar / sodium, only those the server knows. */
 export function dayMicros(summary) {
   const s = summary || {};

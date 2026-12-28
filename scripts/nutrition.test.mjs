@@ -15,6 +15,8 @@ import {
   HYDRATION,
   suggestWaterGoalMl,
   labelFor,
+  editedGrams,
+  editedKcal,
   dayMicros,
   cameraErrorMessage,
 } from './nutrition.js';
@@ -96,6 +98,19 @@ assert.deepEqual(labelFor(biscuit, 50), {
   sodiumMg: 180,
 });
 assert.equal(labelFor({}, 100).kcal, null);
+
+// Edit food: calories follow the grams, grams follow the count.
+const oats = { quantityGrams: 50, kcalEstimated: 43 };
+assert.equal(editedKcal(oats, 100), 86);
+assert.equal(editedKcal(oats, 50), 43, 'back to the old grams, back to the old calories');
+assert.equal(editedKcal(oats, 0), null, 'an emptied field changes nothing');
+assert.equal(editedKcal({ quantityGrams: 250, kcalEstimated: 2 }, 500), 4, 'own ratio, not kcal/100 g');
+assert.equal(editedKcal({ quantityGrams: 10, kcalEstimated: 90 }, 2000), 5000);
+const onePiece = { quantityGrams: 10, pieces: 1, pieceGrams: 5, kcalEstimated: 24 };
+assert.equal(editedGrams(onePiece, 10), 50, 'by the piece weight, not the floored grams');
+assert.equal(editedGrams(onePiece, 1), 10);
+assert.equal(editedGrams({ quantityGrams: 120, pieces: 3 }, 5), 200, 'a row from before piece weights');
+assert.equal(editedGrams(onePiece, 0), null);
 
 // Micronutrients: only what the server knows, never a 0 for unknown.
 assert.deepEqual(dayMicros({ fiberG: 12, sugarG: null }), [
