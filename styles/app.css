@@ -2954,6 +2954,16 @@ body:has(.is-thinking, .gb-thinking)::after {
 .gb-circle-card:last-child {
   margin-bottom: 0;
 }
+/* Holds a circle's room until the list lands, so Mentorship below doesn't get pushed down. */
+.gb-circle-loading {
+  min-height: 640px;
+  padding: 54px 0 0;
+}
+@media (min-width: 760px) {
+  .gb-circle-loading {
+    min-height: 480px;
+  }
+}
 .gb-circle-card-head {
   display: flex;
   align-items: center;
@@ -3043,6 +3053,12 @@ body:has(.is-thinking, .gb-thinking)::after {
   color: var(--fg1);
   overflow-wrap: anywhere;
   text-wrap: balance;
+}
+/* A sentence of a name (120 characters is the limit): small enough to stay between the seats. */
+.gb-seat-name.is-long {
+  font-size: clamp(0.8125rem, 5cqi, 0.9375rem);
+  line-height: 1.12;
+  letter-spacing: -0.01em;
 }
 .gb-seat-count {
   font-family: var(--font-mono);
@@ -3203,6 +3219,8 @@ button.gb-seat:disabled {
 .gb-circle-nudge {
   display: flex;
   justify-content: center;
+  align-items: center;
+  min-height: 52px; /* its line lands after the card: the room is there already */
   padding: 14px var(--space-4) 18px;
 }
 .gb-circle-nudge-line {
@@ -3458,8 +3476,8 @@ button.gb-seat:disabled {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  padding: var(--space-1) 10px;
+  min-height: 44px;
+  padding: var(--space-1) 14px;
   border: 1px solid var(--surface-3);
   border-radius: var(--radius-pill);
   background: transparent;
@@ -4203,6 +4221,7 @@ button.gb-seat:disabled {
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-height: 44px;
   padding: 11px var(--space-4);
   background: transparent;
   border: none;
@@ -7191,6 +7210,8 @@ span.gb-time.gb-input {
 .gb-affix > input {
   flex: 1;
   align-self: stretch; /* the whole box focuses the field, not just its text line */
+  min-height: 44px;
+  margin-block: -4px; /* over the box's own padding, so the box stays its size */
   min-width: 0;
   width: 100%;
   border: none;
@@ -8295,7 +8316,9 @@ button.gb-tone-chip::before,
 .gb-preset {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 44px;
   min-height: 44px;
   padding: var(--space-2) 14px;
   border-radius: var(--radius-pill);
@@ -11477,11 +11500,17 @@ select.gb-input {
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
-.gb-family-dish:hover span:first-child,
 .gb-family-dish.has-recipe span:first-child {
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .gb-family-dish:hover span:first-child {
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+  }
 }
 .gb-family-dish-time {
   flex: none;
@@ -15373,7 +15402,7 @@ button.gb-tone-chip:focus-visible {
 .gb-goal-ms-edit .gb-goal-ms-input {
   flex: 1 1 160px;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -16656,8 +16685,10 @@ button.gb-tone-chip:focus-visible {
   color: var(--fg3);
   cursor: pointer;
 }
-.gb-ledger-hidden:hover {
-  color: var(--fg1);
+@media (hover: hover) {
+  .gb-ledger-hidden:hover {
+    color: var(--fg1);
+  }
 }
 /* The tappable part reads as one: a brand link after the plain count. */
 .gb-ledger-hidden-act {
@@ -16702,8 +16733,10 @@ button.gb-tone-chip:focus-visible {
 div.gb-health-insight {
   cursor: default;
 }
-button.gb-health-insight:hover {
-  border-color: var(--fg3);
+@media (hover: hover) {
+  button.gb-health-insight:hover {
+    border-color: var(--fg3);
+  }
 }
 .gb-health-insight-ic {
   width: 34px;
@@ -16957,6 +16990,7 @@ button.gb-health-insight:hover {
 
 /* Food: the day's total as the reading, then the meals measured out. */
 .gb-food-screen .gb-food-total {
+  flex: none; /* the caption beside it wraps, not the number */
   min-width: 0;
   padding: 0;
   border-radius: 0;
@@ -17801,9 +17835,13 @@ button.gb-tl-title {
   color: var(--fg1);
   cursor: pointer;
 }
-.gb-tl-menu-item:hover,
 .gb-tl-menu-item:focus-visible {
   background: var(--surface-2);
+}
+@media (hover: hover) {
+  .gb-tl-menu-item:hover {
+    background: var(--surface-2);
+  }
 }
 
 /* Wellness: the check-in questions, then Sleep / Mood / Water as one row. */

@@ -64,12 +64,16 @@ const accountDayOf = (d) => accountToday(d);
 
 const ONBOARD_KEY = 'gb.onboardDismissed';
 
+/* Reduced motion jumps straight there. */
+const calmScroll = () =>
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+
 /* The checklist's "tick a habit" step: bring the first unticked habit's check
    into view and onto the keyboard. */
 function focusFirstHabit() {
   const btn = document.querySelector('.gb-habit-strip .gb-habit-line:not(.is-done) .gb-check');
   if (!btn) return;
-  btn.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  btn.scrollIntoView({ block: 'center', behavior: calmScroll() });
   btn.focus({ preventScroll: true });
 }
 
@@ -2401,7 +2405,7 @@ function DayTimeline({
     const t = card.querySelector('.gb-tl-toggle');
     t.setAttribute('aria-expanded', String(open));
     t.textContent = open ? 'Hide the day' : 'Show the day';
-    if (open) card.querySelector('.gb-tl-list--timed')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (open) card.querySelector('.gb-tl-list--timed')?.scrollIntoView({ block: 'nearest', behavior: calmScroll() });
   };
 
   const group = (title, kids, action) =>

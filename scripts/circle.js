@@ -1305,7 +1305,7 @@ function SeatRing({ circle, members, currentUserId, onCheer, cheered }) {
     h(
       'div',
       { class: 'gb-seat-core' },
-      h('h3', { class: 'gb-seat-name' }, circle.name),
+      h('h3', { class: 'gb-seat-name' + (circle.name.length > 40 ? ' is-long' : '') }, circle.name),
       h(
         'div',
         { class: 'gb-seat-count' },
@@ -1332,7 +1332,16 @@ function SeatRing({ circle, members, currentUserId, onCheer, cheered }) {
 }
 
 function ChallengesPanel({ api, currentUserId, wins, addHabit }) {
-  const el = h('div', { class: 'gb-challenges' }, sectionSkeleton(1));
+  const el = h(
+    'div',
+    { class: 'gb-challenges' },
+    // The card's own shape: a one-row skeleton was a third of its height.
+    h(
+      'div',
+      { class: 'gb-card gb-circle-loading', 'aria-hidden': 'true' },
+      h('div', { class: 'gb-seat-ring-slot' }, h('div', { class: 'gb-seat-ring is-loading' }))
+    )
+  );
 
   // What a challenge counts (ChallengeMetrics.Metric server-side). A challenge
   // from before the column has no metric and counted check-ins.
