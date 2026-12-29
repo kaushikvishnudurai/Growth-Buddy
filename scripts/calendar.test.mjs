@@ -3,7 +3,7 @@
    is refused and whether a row claims it will reach WhatsApp, so getting the
    boundary wrong is silently wrong in two places. */
 import assert from 'node:assert/strict';
-import { isPastSlot, freeBusy, wholeHours, monthCounts } from './calendar.js';
+import { isPastSlot, freeBusy, wholeHours, monthCounts, eveningIfGone } from './calendar.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const keyOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -123,3 +123,10 @@ console.log('freeBusy: all assertions pass');
   assert.equal(monthCounts(2026, 9, [split, oneOff], []).reminders, 1, 'an edited day is not a second reminder');
   assert.equal(monthCounts(2026, 9, [split, oneOff, other], []).reminders, 2, 'different titles still count');
 }
+
+// --- a typed morning that has gone means the evening, when that is still ahead ---
+assert.equal(eveningIfGone('06:00', '10:29'), '18:00', '6:00 at 10:29 is 6 PM');
+assert.equal(eveningIfGone('11:00', '10:29'), '11:00', 'a morning still ahead is kept');
+assert.equal(eveningIfGone('06:00', '19:00'), '06:00', 'both gone: left as typed for the past-time refusal');
+assert.equal(eveningIfGone('18:00', '19:00'), '18:00', 'an afternoon time is never moved');
+assert.equal(eveningIfGone('00:15', '10:29'), '12:15', '12:15 AM gone is 12:15 PM');

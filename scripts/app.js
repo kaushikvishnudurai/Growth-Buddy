@@ -126,6 +126,7 @@ import {
   setVoiceReminder,
   NotifySelect,
   UsualTimeChip,
+  NextMeridiem,
   leadLabel,
   minutesLabel,
   REPEATS,
@@ -9347,6 +9348,7 @@ function reminderQuickAdd(onAdded) {
     REPEAT_ORDER.map((r) => h('option', { value: r }, r === 'none' ? 'Once' : REPEATS[r].label))
   );
   // The calendar's own Notify control, Custom… included.
+  const meridiem = NextMeridiem(timeInput, () => dateInput.value === todayKey() && repeatSel.value === 'none');
   const notifySel = NotifySelect();
   const addErr = h('p', { class: 'gb-field-error', role: 'alert', style: { display: 'none' } });
   const setErr = (msg) => {
@@ -9373,6 +9375,7 @@ function reminderQuickAdd(onAdded) {
       dateInput.focus();
       return;
     }
+    meridiem.settle();
     addBtn.disabled = true;
     try {
       // No time picked: the words may carry one ("call mom at 6"). The same

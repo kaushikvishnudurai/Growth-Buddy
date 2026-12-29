@@ -14,6 +14,7 @@ import {
   focusSoon,
   tapSettled,
   visibleText,
+  timeFormat,
 } from './gb-kit.js';
 import {
   occursOn,
@@ -819,6 +820,44 @@ function reminderEditPatch(rem, { text, time, endTime, tag, sound, lead, movedDa
     }
   }
   return patch;
+}
+
+/* "6:00" for today once six in the morning has gone means this evening: the
+   same clock time twelve hours on, when that is still ahead. Anything else is
+   left as typed. */
+function eveningIfGone(time, now) {
+  const [hh, mm] = time.split(':').map(Number);
+  if (hh >= 12) return time;
+  const pm = pad(hh + 12) + ':' + pad(mm);
+  return time <= now && pm > now ? pm : time;
+}
+
+/* A 12-hour time field typed as hour and minutes with AM/PM left blank reads as
+   empty, and the reminder saved with no time at all. The first digit into an
+   empty field now starts it from 12:00 AM, so the typed time is whole; leaving
+   the field (or `settle()` at save) moves a morning that has gone to the
+   evening. Only while `applies()` (a one-off, today), and not once A or P was
+   pressed: that AM was chosen. Not on each keystroke: "1" on the way to "11"
+   would flip to PM and land on 11 PM. An account on the 24-hour clock
+   (Settings, timeFormat) is never moved: its "06:00" means six in the morning. */
+function NextMeridiem(timeInput, applies) {
+  let chosen = false;
+  timeInput.addEventListener('keydown', (e) => {
+    if (/^[ap]$/i.test(e.key)) chosen = true;
+    if (/^\d$/.test(e.key) && !timeInput.value && !timeInput.validity.badInput) {
+      timeInput.value = '00:00';
+      chosen = false;
+    }
+  });
+  const settle = () => {
+    if (chosen || timeFormat() !== '12' || !timeInput.value || !applies()) return;
+    const t = eveningIfGone(timeInput.value, accountHHMM());
+    if (t === timeInput.value) return;
+    timeInput.value = t;
+    timeInput.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  timeInput.addEventListener('blur', settle);
+  return { settle };
 }
 
 /* The time the user gives reminders most often (usualReminderTime, nudges.js) as
@@ -2078,6 +2117,10 @@ function buildForm() {
   });
   const range = TimeRange(timeInput, endInput);
   const usualTime = UsualTimeChip(timeInput, range.sync);
+  const meridiem = NextMeridiem(
+    timeInput,
+    () => formBinding.selectedDate === todayKey() && repeatPicker.get() === 'none'
+  );
   const textErr = requiredError(textInput);
 
   const tagPicker = TagPicker('personal');
@@ -2138,6 +2181,7 @@ function buildForm() {
   });
 
   async function submit() {
+    meridiem.settle();
     const text = visibleText(textInput.value);
     if (!text) {
       textErr.set('Write what to be reminded of first.');
@@ -2865,6 +2909,8 @@ export {
   openRoutineDialog,
   openEditDialog,
   UsualTimeChip,
+  NextMeridiem,
+  eveningIfGone,
   clearReminderForm,
   isPastSlot,
   freeBusy,
